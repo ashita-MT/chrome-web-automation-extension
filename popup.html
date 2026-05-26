@@ -11,8 +11,18 @@
       <header class="hero">
         <p class="eyebrow">可视化编辑</p>
         <h1>网页自动化搭建器</h1>
-        <p class="subtitle">保存多个流程，按需切换，支持导入和导出流程。</p>
+        <p class="subtitle">通过网页选取、步骤配置、条件判断和分支流程，快速搭建可重复执行的自动化操作。</p>
       </header>
+
+      <section class="panel intro-panel">
+        <strong>功能概览</strong>
+        <ul class="guide-list">
+          <li>支持点击、输入、等待、等待元素、条件判断、日志说明</li>
+          <li>支持主流程与分支流程，条件判断可跳转到指定分支</li>
+          <li>支持网页选取、流程保存、导入导出、重复执行、全局延迟</li>
+        </ul>
+        <p class="guide-note">建议先搭主流程，再为复杂情况补充分支，最后通过运行日志检查执行结果。</p>
+      </section>
 
       <section class="panel">
         <strong>流程库</strong>
@@ -71,7 +81,6 @@
           <div class="step-main">
             <p class="step-index"></p>
             <input class="step-name-input" data-field="name" placeholder="请输入步骤名称">
-            <p class="step-summary"></p>
           </div>
           <div class="step-buttons">
             <button class="ghost toggle-collapse" type="button">折叠</button>
@@ -90,7 +99,6 @@
           <div class="branch-main">
             <p class="branch-index"></p>
             <input class="branch-name-input" data-branch-field="name" placeholder="请输入分支名称">
-            <p class="branch-summary"></p>
           </div>
           <div class="step-buttons">
             <button class="ghost toggle-branch-collapse" type="button">折叠</button>

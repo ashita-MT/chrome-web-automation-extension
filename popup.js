@@ -28,7 +28,7 @@ function createId() {
 
 function createDefaultWorkflowData() {
   return {
-    runConfig: { repeatMode: "once", repeatCount: 1 },
+    runConfig: { repeatMode: "once", repeatCount: 1, stepDelayMs: 0 },
     steps: [
       {
         id: createId(),
@@ -159,7 +159,8 @@ function normalizeBranch(branch) {
 function normalizeRunConfig(runConfig) {
   return {
     repeatMode: runConfig?.repeatMode || "once",
-    repeatCount: Math.max(1, Number(runConfig?.repeatCount) || 1)
+    repeatCount: Math.max(1, Number(runConfig?.repeatCount) || 1),
+    stepDelayMs: Math.max(0, Number(runConfig?.stepDelayMs) || 0)
   };
 }
 
@@ -203,6 +204,10 @@ function getCurrentData() {
 
 function touchWorkflow(workflow) {
   workflow.updatedAt = new Date().toISOString();
+}
+
+function shouldDelayRerender(target) {
+  return Boolean(target?.dataset?.composing === "true");
 }
 
 function setStatus(label, variant) {
@@ -293,7 +298,7 @@ function renderRunSettings() {
     return;
   }
 
-  const { repeatMode, repeatCount } = data.runConfig;
+  const { repeatMode, repeatCount, stepDelayMs } = data.runConfig;
   runSettings.innerHTML = `
     <div class="field">
       <label>重复执行</label>
@@ -302,6 +307,10 @@ function renderRunSettings() {
         <option value="count" ${repeatMode === "count" ? "selected" : ""}>固定次数重复</option>
         <option value="infinite" ${repeatMode === "infinite" ? "selected" : ""}>无限重复</option>
       </select>
+    </div>
+    <div class="field">
+      <label>全局步骤延迟（毫秒）</label>
+      <input type="number" min="0" step="100" data-run-field="stepDelayMs" value="${stepDelayMs}">
     </div>
     ${
       repeatMode === "count"
@@ -331,7 +340,6 @@ function renderStepList(container, steps, scope, branchId = "") {
     node.classList.toggle("collapsed", step.collapsed);
     node.querySelector(".step-index").textContent = `${scope === "main" ? "主流程" : "分支"}步骤 ${index + 1} · ${actionLabel(step.action)}`;
     node.querySelector(".step-name-input").value = step.name || "";
-    node.querySelector(".step-summary").textContent = buildStepSummary(step);
     node.querySelector(".toggle-collapse").textContent = step.collapsed ? "展开" : "折叠";
     node.querySelector(".fields").append(...buildStepFields(step));
     container.appendChild(node);
@@ -351,7 +359,6 @@ function renderBranches(branches) {
     node.classList.toggle("collapsed", branch.collapsed);
     node.querySelector(".branch-index").textContent = `分支 ${index + 1}`;
     node.querySelector(".branch-name-input").value = branch.name;
-    node.querySelector(".branch-summary").textContent = branch.name ? `${branch.name} · ${branch.steps.length} 个步骤` : `${branch.steps.length} 个步骤`;
     node.querySelector(".toggle-branch-collapse").textContent = branch.collapsed ? "展开" : "折叠";
     renderStepList(node.querySelector(".branch-steps"), branch.steps, "branch", branch.id);
     branchesContainer.appendChild(node);
@@ -590,26 +597,6 @@ function actionLabel(action) {
   }[action] || action;
 }
 
-function buildStepSummary(step) {
-  const title = step.name || "未命名步骤";
-  if (step.action === "ifExists") {
-    return `${title} · 条件判断 ${step.selector || "未选择元素"}`;
-  }
-  if (step.action === "click") {
-    return `${title} · 点击 ${step.selector || "未选择元素"}`;
-  }
-  if (step.action === "type") {
-    return `${title} · 向 ${step.selector || "未选择元素"} 输入文本`;
-  }
-  if (step.action === "wait") {
-    return `${title} · 等待 ${Number(step.ms) || 0} 毫秒`;
-  }
-  if (step.action === "waitFor") {
-    return `${title} · 等待 ${step.selector || "未选择元素"} 出现`;
-  }
-  return `${title} · ${step.message || "写入日志"}`;
-}
-
 function findStepCollection(scope, branchId) {
   const data = getCurrentData();
   if (!data) {
@@ -622,7 +609,7 @@ function findStepCollection(scope, branchId) {
   return data.steps;
 }
 
-function updateWorkflowName(name) {
+function updateWorkflowName(name, options = {}) {
   const workflow = getCurrentWorkflow();
   if (!workflow) {
     return;
@@ -630,7 +617,9 @@ function updateWorkflowName(name) {
   workflow.name = name || "未命名流程";
   touchWorkflow(workflow);
   void persistAppState();
-  render();
+  if (options.render !== false) {
+    render();
+  }
 }
 
 function switchWorkflow(id) {
@@ -681,7 +670,7 @@ function deleteWorkflow() {
   setOutput("已删除当前流程。");
 }
 
-function updateStep(scope, branchId, stepId, field, value) {
+function updateStep(scope, branchId, stepId, field, value, options = {}) {
   const steps = findStepCollection(scope, branchId);
   const step = steps?.find((item) => item.id === stepId);
   const workflow = getCurrentWorkflow();
@@ -701,7 +690,9 @@ function updateStep(scope, branchId, stepId, field, value) {
 
   touchWorkflow(workflow);
   void persistAppState();
-  render();
+  if (options.render !== false) {
+    render();
+  }
 }
 
 function updateRunConfig(field, value) {
@@ -710,7 +701,13 @@ function updateRunConfig(field, value) {
   if (!data || !workflow) {
     return;
   }
-  data.runConfig[field] = field === "repeatCount" ? Math.max(1, Number(value) || 1) : value;
+  if (field === "repeatCount") {
+    data.runConfig[field] = Math.max(1, Number(value) || 1);
+  } else if (field === "stepDelayMs") {
+    data.runConfig[field] = Math.max(0, Number(value) || 0);
+  } else {
+    data.runConfig[field] = value;
+  }
   touchWorkflow(workflow);
   void persistAppState();
   render();
@@ -783,7 +780,7 @@ function addBranch() {
   render();
 }
 
-function updateBranch(branchId, field, value) {
+function updateBranch(branchId, field, value, options = {}) {
   const data = getCurrentData();
   const workflow = getCurrentWorkflow();
   const branch = data?.branches.find((item) => item.id === branchId);
@@ -793,7 +790,9 @@ function updateBranch(branchId, field, value) {
   branch[field] = value;
   touchWorkflow(workflow);
   void persistAppState();
-  render();
+  if (options.render !== false) {
+    render();
+  }
 }
 
 function toggleBranchCollapsed(branchId) {
@@ -843,7 +842,10 @@ async function startPicker(scope, branchId, stepId, field) {
   await chrome.storage.local.set({
     [PICKER_KEY]: { status: "pending", scope, branchId, stepId, field, tabId: tab.id }
   });
-  await chrome.tabs.sendMessage(tab.id, { type: "START_ELEMENT_PICKER", payload: { stepId, field } });
+  await chrome.tabs.sendMessage(tab.id, {
+    type: "START_ELEMENT_PICKER",
+    payload: { scope, branchId, stepId, field }
+  });
 }
 
 async function handlePickerStorage(selection, initialLoad = false) {
@@ -986,7 +988,7 @@ runButton.addEventListener("click", async () => {
 workflowManager.addEventListener("input", (event) => {
   const target = event.target;
   if (target.dataset.workflowField === "workflowName") {
-    updateWorkflowName(target.value);
+    updateWorkflowName(target.value, { render: !shouldDelayRerender(target) });
   }
 });
 
@@ -1066,13 +1068,62 @@ document.body.addEventListener("input", (event) => {
   const branchCard = target.closest(".branch-card");
 
   if (target.dataset.branchField && branchCard) {
-    updateBranch(branchCard.dataset.branchId, target.dataset.branchField, target.value);
+    updateBranch(branchCard.dataset.branchId, target.dataset.branchField, target.value, {
+      render: !shouldDelayRerender(target)
+    });
     return;
   }
 
   if (target.dataset.field && stepCard) {
     const value = target.type === "checkbox" ? target.checked : target.value;
-    updateStep(stepCard.dataset.scope || "main", stepCard.dataset.branchId || "", stepCard.dataset.stepId, target.dataset.field, value);
+    updateStep(
+      stepCard.dataset.scope || "main",
+      stepCard.dataset.branchId || "",
+      stepCard.dataset.stepId,
+      target.dataset.field,
+      value,
+      { render: !shouldDelayRerender(target) }
+    );
+  }
+});
+
+document.body.addEventListener("compositionstart", (event) => {
+  if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) {
+    event.target.dataset.composing = "true";
+  }
+});
+
+document.body.addEventListener("compositionend", (event) => {
+  const target = event.target;
+  if (!(target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)) {
+    return;
+  }
+
+  delete target.dataset.composing;
+
+  const stepCard = target.closest(".step-card");
+  const branchCard = target.closest(".branch-card");
+
+  if (target.dataset.workflowField === "workflowName") {
+    updateWorkflowName(target.value, { render: true });
+    return;
+  }
+
+  if (target.dataset.branchField && branchCard) {
+    updateBranch(branchCard.dataset.branchId, target.dataset.branchField, target.value, { render: true });
+    return;
+  }
+
+  if (target.dataset.field && stepCard) {
+    const value = target.type === "checkbox" ? target.checked : target.value;
+    updateStep(
+      stepCard.dataset.scope || "main",
+      stepCard.dataset.branchId || "",
+      stepCard.dataset.stepId,
+      target.dataset.field,
+      value,
+      { render: true }
+    );
   }
 });
 

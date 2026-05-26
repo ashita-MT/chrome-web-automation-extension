@@ -68,6 +68,27 @@ h1 {
   box-shadow: var(--shadow);
 }
 
+.intro-panel {
+  background:
+    linear-gradient(180deg, rgba(14, 143, 115, 0.08), rgba(255, 251, 245, 0.94)),
+    var(--panel);
+}
+
+.guide-list {
+  margin: 10px 0 0;
+  padding-left: 18px;
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.guide-note {
+  margin: 10px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
 .toolbar,
 .actions,
 .status-row,
@@ -124,15 +145,10 @@ h1 {
   flex: 1;
 }
 
-.branch-index,
-.branch-summary {
+.branch-index {
   margin: 0 0 6px;
   color: var(--muted);
   font-size: 12px;
-}
-
-.branch-summary {
-  margin-bottom: 0;
 }
 
 .branch-name-input {
@@ -176,13 +192,6 @@ h1 {
   font-weight: 700;
 }
 
-.step-summary {
-  margin: 0;
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 1.45;
-}
-
 .fields {
   display: grid;
   gap: 10px;
@@ -191,10 +200,6 @@ h1 {
 
 .step-card.collapsed .fields {
   display: none;
-}
-
-.step-card.collapsed .step-summary {
-  display: block;
 }
 
 .field {
