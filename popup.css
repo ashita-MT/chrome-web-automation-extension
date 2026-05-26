@@ -75,7 +75,8 @@ h1 {
 .step-buttons,
 .field-inline,
 .toolbar-inline,
-.branch-head {
+.branch-head,
+.workflow-actions {
   display: flex;
   gap: 8px;
 }
@@ -86,6 +87,10 @@ h1 {
 .step-head {
   align-items: center;
   justify-content: space-between;
+}
+
+.workflow-actions {
+  flex-wrap: wrap;
 }
 
 .steps {

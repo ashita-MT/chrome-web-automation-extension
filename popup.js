@@ -1,3 +1,5 @@
+const workflowManager = document.getElementById("workflowManager");
+const importInput = document.getElementById("importInput");
 const stepsContainer = document.getElementById("stepsContainer");
 const branchesContainer = document.getElementById("branchesContainer");
 const runSettings = document.getElementById("runSettings");
@@ -12,73 +14,83 @@ const statusBadge = document.getElementById("statusBadge");
 const stepTemplate = document.getElementById("stepTemplate");
 const branchTemplate = document.getElementById("branchTemplate");
 
-const STORAGE_KEY = "visualAutomationBuilderState";
+const APP_STORAGE_KEY = "visualAutomationBuilderAppState";
 const PICKER_KEY = "visualAutomationPendingPick";
 
-const sampleState = {
-  runConfig: { repeatMode: "once", repeatCount: 3 },
-  steps: [
-    {
-      id: createId(),
-      name: "判断余额是否足够",
-      collapsed: false,
-      action: "ifExists",
-      conditionType: "number",
-      selector: ".price",
-      textOperator: "contains",
-      expectedText: "",
-      numberOperator: ">=",
-      expectedNumber: 100,
-      thenAction: "branch",
-      thenBranchId: "branch-success",
-      thenText: "",
-      thenMs: 1000,
-      thenMessage: "",
-      elseAction: "branch",
-      elseBranchId: "branch-fallback",
-      elseRetryDelay: 1000
-    }
-  ],
-  branches: [
-    {
-      id: "branch-success",
-      name: "余额足够",
-      collapsed: false,
-      steps: [
-        {
-          id: createId(),
-          name: "点击购买",
-          collapsed: false,
-          action: "click",
-          selector: "button.buy"
-        }
-      ]
-    },
-    {
-      id: "branch-fallback",
-      name: "余额不足",
-      collapsed: false,
-      steps: [
-        {
-          id: createId(),
-          name: "记录提示",
-          collapsed: false,
-          action: "log",
-          message: "余额不足，未执行购买。"
-        }
-      ]
-    }
-  ]
-};
-
-let state = {
-  runConfig: { repeatMode: "once", repeatCount: 1 },
-  steps: [],
-  branches: []
+let appState = {
+  currentWorkflowId: "",
+  workflows: []
 };
 
 function createId() {
   return `${Date.now()}-${Math.random().toString(16).slice(2, 8)}`;
+}
+
+function createDefaultWorkflowData() {
+  return {
+    runConfig: { repeatMode: "once", repeatCount: 1 },
+    steps: [
+      {
+        id: createId(),
+        name: "判断余额是否足够",
+        collapsed: false,
+        action: "ifExists",
+        conditionType: "number",
+        selector: ".price",
+        textOperator: "contains",
+        expectedText: "",
+        numberOperator: ">=",
+        expectedNumber: 100,
+        thenAction: "branch",
+        thenBranchId: "branch-success",
+        thenText: "",
+        thenMs: 1000,
+        thenMessage: "",
+        elseAction: "branch",
+        elseBranchId: "branch-fallback",
+        elseRetryDelay: 1000
+      }
+    ],
+    branches: [
+      {
+        id: "branch-success",
+        name: "余额足够",
+        collapsed: false,
+        steps: [
+          {
+            id: createId(),
+            name: "点击购买",
+            collapsed: false,
+            action: "click",
+            selector: "button.buy"
+          }
+        ]
+      },
+      {
+        id: "branch-fallback",
+        name: "余额不足",
+        collapsed: false,
+        steps: [
+          {
+            id: createId(),
+            name: "记录提示",
+            collapsed: false,
+            action: "log",
+            message: "余额不足，未执行购买。"
+          }
+        ]
+      }
+    ]
+  };
+}
+
+function createWorkflow(name = "未命名流程", data = null) {
+  return {
+    id: createId(),
+    name,
+    updatedAt: new Date().toISOString(),
+    data: normalizeWorkflowData(data || createDefaultWorkflowData())
+  };
 }
 
 function createBranch() {
@@ -151,6 +163,48 @@ function normalizeRunConfig(runConfig) {
   };
 }
 
+function normalizeWorkflowData(data) {
+  return {
+    runConfig: normalizeRunConfig(data?.runConfig),
+    steps: Array.isArray(data?.steps) ? data.steps.map(normalizeStep) : [],
+    branches: Array.isArray(data?.branches) ? data.branches.map(normalizeBranch) : []
+  };
+}
+
+function normalizeAppState(raw) {
+  const workflows = Array.isArray(raw?.workflows)
+    ? raw.workflows.map((workflow) => ({
+        id: workflow.id || createId(),
+        name: workflow.name || "未命名流程",
+        updatedAt: workflow.updatedAt || new Date().toISOString(),
+        data: normalizeWorkflowData(workflow.data)
+      }))
+    : [];
+
+  if (!workflows.length) {
+    const initial = createWorkflow("示例流程", createDefaultWorkflowData());
+    return { currentWorkflowId: initial.id, workflows: [initial] };
+  }
+
+  const currentWorkflowId = workflows.some((workflow) => workflow.id === raw?.currentWorkflowId)
+    ? raw.currentWorkflowId
+    : workflows[0].id;
+
+  return { currentWorkflowId, workflows };
+}
+
+function getCurrentWorkflow() {
+  return appState.workflows.find((workflow) => workflow.id === appState.currentWorkflowId) || null;
+}
+
+function getCurrentData() {
+  return getCurrentWorkflow()?.data || null;
+}
+
+function touchWorkflow(workflow) {
+  workflow.updatedAt = new Date().toISOString();
+}
+
 function setStatus(label, variant) {
   statusBadge.textContent = label;
   statusBadge.className = `badge ${variant}`;
@@ -180,37 +234,66 @@ async function ensureContentScript(tabId) {
   }
 }
 
-async function loadState() {
-  const result = await chrome.storage.local.get([STORAGE_KEY, PICKER_KEY]);
-  const stored = result[STORAGE_KEY];
-
-  if (stored?.steps?.length || stored?.branches?.length) {
-    state = {
-      runConfig: normalizeRunConfig(stored.runConfig),
-      steps: Array.isArray(stored.steps) ? stored.steps.map(normalizeStep) : [],
-      branches: Array.isArray(stored.branches) ? stored.branches.map(normalizeBranch) : []
-    };
-  } else {
-    state = structuredClone(sampleState);
-  }
+async function loadAppState() {
+  const result = await chrome.storage.local.get([APP_STORAGE_KEY, PICKER_KEY]);
+  appState = normalizeAppState(result[APP_STORAGE_KEY]);
 
   if (result[PICKER_KEY]) {
     await handlePickerStorage(result[PICKER_KEY], true);
   }
 }
 
-async function persistState() {
-  await chrome.storage.local.set({ [STORAGE_KEY]: state });
+async function persistAppState() {
+  await chrome.storage.local.set({ [APP_STORAGE_KEY]: appState });
 }
 
 function render() {
+  renderWorkflowManager();
   renderRunSettings();
-  renderStepList(stepsContainer, state.steps, "main");
-  renderBranches();
+
+  const data = getCurrentData();
+  if (!data) {
+    return;
+  }
+
+  renderStepList(stepsContainer, data.steps, "main");
+  renderBranches(data.branches);
+}
+
+function renderWorkflowManager() {
+  const workflow = getCurrentWorkflow();
+  const options = appState.workflows
+    .map((item) => `<option value="${escapeAttr(item.id)}" ${item.id === appState.currentWorkflowId ? "selected" : ""}>${escapeHtml(item.name)}</option>`)
+    .join("");
+
+  workflowManager.innerHTML = `
+    <div class="field">
+      <label>当前流程</label>
+      <select data-workflow-field="currentWorkflowId">${options}</select>
+    </div>
+    <div class="field">
+      <label>流程名称</label>
+      <input data-workflow-field="workflowName" value="${escapeAttr(workflow?.name || "")}" placeholder="请输入流程名称">
+    </div>
+    <div class="workflow-actions">
+      <button type="button" id="newWorkflowButton" class="primary">新建流程</button>
+      <button type="button" id="duplicateWorkflowButton">另存为副本</button>
+      <button type="button" id="deleteWorkflowButton" class="danger">删除流程</button>
+    </div>
+    <div class="workflow-actions">
+      <button type="button" id="importWorkflowButton">导入流程</button>
+      <button type="button" id="exportWorkflowButton">导出流程</button>
+    </div>
+  `;
 }
 
 function renderRunSettings() {
-  const { repeatMode, repeatCount } = state.runConfig;
+  const data = getCurrentData();
+  if (!data) {
+    return;
+  }
+
+  const { repeatMode, repeatCount } = data.runConfig;
   runSettings.innerHTML = `
     <div class="field">
       <label>重复执行</label>
@@ -255,14 +338,14 @@ function renderStepList(container, steps, scope, branchId = "") {
   });
 }
 
-function renderBranches() {
-  if (!state.branches.length) {
+function renderBranches(branches) {
+  if (!branches.length) {
     branchesContainer.innerHTML = '<div class="empty-state">还没有分支。你可以先新增分支，再让条件判断跳转到它。</div>';
     return;
   }
 
   branchesContainer.innerHTML = "";
-  state.branches.forEach((branch, index) => {
+  branches.forEach((branch, index) => {
     const node = branchTemplate.content.firstElementChild.cloneNode(true);
     node.dataset.branchId = branch.id;
     node.classList.toggle("collapsed", branch.collapsed);
@@ -404,12 +487,7 @@ function branchActionGroup(step, prefix, title) {
   if (action === "branch") {
     extraField = branchSelectField(branchKey, step[branchKey], "跳转分支");
   } else if (action === "type") {
-    extraField = `
-      <div class="field">
-        <label>输入内容</label>
-        <input data-field="${textKey}" value="${escapeAttr(step[textKey] || "")}" placeholder="请输入内容">
-      </div>
-    `;
+    extraField = `<div class="field"><label>输入内容</label><input data-field="${textKey}" value="${escapeAttr(step[textKey] || "")}" placeholder="请输入内容"></div>`;
   } else if (action === "wait") {
     extraField = numberField(step, msKey, "等待时间（毫秒）", 0).outerHTML;
   } else if (action === "log") {
@@ -439,12 +517,7 @@ function elseGroup(step) {
   let extraField = "";
 
   if (action === "retry") {
-    extraField = `
-      <div class="field">
-        <label>重试延迟（毫秒）</label>
-        <input type="number" min="0" data-field="elseRetryDelay" value="${Number(step.elseRetryDelay ?? 1000)}">
-      </div>
-    `;
+    extraField = `<div class="field"><label>重试延迟（毫秒）</label><input type="number" min="0" data-field="elseRetryDelay" value="${Number(step.elseRetryDelay ?? 1000)}"></div>`;
   } else if (action === "branch") {
     extraField = branchSelectField("elseBranchId", step.elseBranchId, "跳转分支");
   }
@@ -467,18 +540,12 @@ function elseGroup(step) {
 }
 
 function branchSelectField(field, value, label) {
-  const options = state.branches.length
-    ? state.branches.map((branch) => `<option value="${escapeAttr(branch.id)}" ${branch.id === value ? "selected" : ""}>${escapeHtml(branch.name || branch.id)}</option>`).join("")
+  const data = getCurrentData();
+  const options = data?.branches?.length
+    ? data.branches.map((branch) => `<option value="${escapeAttr(branch.id)}" ${branch.id === value ? "selected" : ""}>${escapeHtml(branch.name || branch.id)}</option>`).join("")
     : '<option value="">暂无分支</option>';
 
-  return `
-    <div class="field">
-      <label>${label}</label>
-      <select data-field="${field}">
-        ${options}
-      </select>
-    </div>
-  `;
+  return `<div class="field"><label>${label}</label><select data-field="${field}">${options}</select></div>`;
 }
 
 function numberField(step, field, label, min) {
@@ -544,17 +611,81 @@ function buildStepSummary(step) {
 }
 
 function findStepCollection(scope, branchId) {
+  const data = getCurrentData();
+  if (!data) {
+    return null;
+  }
   if (scope === "branch") {
-    const branch = state.branches.find((item) => item.id === branchId);
+    const branch = data.branches.find((item) => item.id === branchId);
     return branch?.steps || null;
   }
-  return state.steps;
+  return data.steps;
+}
+
+function updateWorkflowName(name) {
+  const workflow = getCurrentWorkflow();
+  if (!workflow) {
+    return;
+  }
+  workflow.name = name || "未命名流程";
+  touchWorkflow(workflow);
+  void persistAppState();
+  render();
+}
+
+function switchWorkflow(id) {
+  if (appState.workflows.some((workflow) => workflow.id === id)) {
+    appState.currentWorkflowId = id;
+    void persistAppState();
+    render();
+    setStatus("空闲", "idle");
+    setOutput("已切换流程。");
+  }
+}
+
+function addWorkflow() {
+  const workflow = createWorkflow(`流程 ${appState.workflows.length + 1}`);
+  appState.workflows.push(workflow);
+  appState.currentWorkflowId = workflow.id;
+  void persistAppState();
+  render();
+  setStatus("已保存", "success");
+  setOutput("已新建流程。");
+}
+
+function duplicateWorkflow() {
+  const current = getCurrentWorkflow();
+  if (!current) {
+    return;
+  }
+  const workflow = createWorkflow(`${current.name}-副本`, structuredClone(current.data));
+  appState.workflows.push(workflow);
+  appState.currentWorkflowId = workflow.id;
+  void persistAppState();
+  render();
+  setStatus("已保存", "success");
+  setOutput("已创建流程副本。");
+}
+
+function deleteWorkflow() {
+  if (appState.workflows.length <= 1) {
+    setStatus("错误", "error");
+    setOutput("至少需要保留一个流程。");
+    return;
+  }
+  appState.workflows = appState.workflows.filter((workflow) => workflow.id !== appState.currentWorkflowId);
+  appState.currentWorkflowId = appState.workflows[0].id;
+  void persistAppState();
+  render();
+  setStatus("已保存", "success");
+  setOutput("已删除当前流程。");
 }
 
 function updateStep(scope, branchId, stepId, field, value) {
   const steps = findStepCollection(scope, branchId);
   const step = steps?.find((item) => item.id === stepId);
-  if (!step) {
+  const workflow = getCurrentWorkflow();
+  if (!step || !workflow) {
     return;
   }
 
@@ -568,94 +699,127 @@ function updateStep(scope, branchId, stepId, field, value) {
     step[field] = value;
   }
 
-  void persistState();
+  touchWorkflow(workflow);
+  void persistAppState();
   render();
 }
 
 function updateRunConfig(field, value) {
-  state.runConfig[field] = field === "repeatCount" ? Math.max(1, Number(value) || 1) : value;
-  void persistState();
+  const data = getCurrentData();
+  const workflow = getCurrentWorkflow();
+  if (!data || !workflow) {
+    return;
+  }
+  data.runConfig[field] = field === "repeatCount" ? Math.max(1, Number(value) || 1) : value;
+  touchWorkflow(workflow);
+  void persistAppState();
   render();
 }
 
 function addStepToScope(scope, action, branchId = "") {
   const steps = findStepCollection(scope, branchId);
-  if (!steps) {
+  const workflow = getCurrentWorkflow();
+  if (!steps || !workflow) {
     return;
   }
   steps.push(createStep(action));
-  void persistState();
+  touchWorkflow(workflow);
+  void persistAppState();
   render();
 }
 
 function moveStep(scope, branchId, stepId, direction) {
   const steps = findStepCollection(scope, branchId);
+  const workflow = getCurrentWorkflow();
   const index = steps?.findIndex((item) => item.id === stepId) ?? -1;
   const targetIndex = index + direction;
-  if (!steps || index < 0 || targetIndex < 0 || targetIndex >= steps.length) {
+  if (!steps || !workflow || index < 0 || targetIndex < 0 || targetIndex >= steps.length) {
     return;
   }
   const [item] = steps.splice(index, 1);
   steps.splice(targetIndex, 0, item);
-  void persistState();
+  touchWorkflow(workflow);
+  void persistAppState();
   render();
 }
 
 function deleteStep(scope, branchId, stepId) {
   const steps = findStepCollection(scope, branchId);
-  if (!steps) {
+  const workflow = getCurrentWorkflow();
+  if (!steps || !workflow) {
     return;
   }
   const index = steps.findIndex((item) => item.id === stepId);
   if (index >= 0) {
     steps.splice(index, 1);
-    void persistState();
+    touchWorkflow(workflow);
+    void persistAppState();
     render();
   }
 }
 
 function toggleStepCollapsed(scope, branchId, stepId) {
   const steps = findStepCollection(scope, branchId);
+  const workflow = getCurrentWorkflow();
   const step = steps?.find((item) => item.id === stepId);
-  if (!step) {
+  if (!step || !workflow) {
     return;
   }
   step.collapsed = !step.collapsed;
-  void persistState();
+  touchWorkflow(workflow);
+  void persistAppState();
   render();
 }
 
 function addBranch() {
-  state.branches.push(createBranch());
-  void persistState();
+  const data = getCurrentData();
+  const workflow = getCurrentWorkflow();
+  if (!data || !workflow) {
+    return;
+  }
+  data.branches.push(createBranch());
+  touchWorkflow(workflow);
+  void persistAppState();
   render();
 }
 
 function updateBranch(branchId, field, value) {
-  const branch = state.branches.find((item) => item.id === branchId);
-  if (!branch) {
+  const data = getCurrentData();
+  const workflow = getCurrentWorkflow();
+  const branch = data?.branches.find((item) => item.id === branchId);
+  if (!branch || !workflow) {
     return;
   }
   branch[field] = value;
-  void persistState();
+  touchWorkflow(workflow);
+  void persistAppState();
   render();
 }
 
 function toggleBranchCollapsed(branchId) {
-  const branch = state.branches.find((item) => item.id === branchId);
-  if (!branch) {
+  const data = getCurrentData();
+  const workflow = getCurrentWorkflow();
+  const branch = data?.branches.find((item) => item.id === branchId);
+  if (!branch || !workflow) {
     return;
   }
   branch.collapsed = !branch.collapsed;
-  void persistState();
+  touchWorkflow(workflow);
+  void persistAppState();
   render();
 }
 
 function deleteBranch(branchId) {
-  state.branches = state.branches.filter((item) => item.id !== branchId);
-  state.steps.forEach((step) => clearDeletedBranchReferences(step, branchId));
-  state.branches.forEach((branch) => branch.steps.forEach((step) => clearDeletedBranchReferences(step, branchId)));
-  void persistState();
+  const data = getCurrentData();
+  const workflow = getCurrentWorkflow();
+  if (!data || !workflow) {
+    return;
+  }
+  data.branches = data.branches.filter((item) => item.id !== branchId);
+  data.steps.forEach((step) => clearDeletedBranchReferences(step, branchId));
+  data.branches.forEach((branch) => branch.steps.forEach((step) => clearDeletedBranchReferences(step, branchId)));
+  touchWorkflow(workflow);
+  void persistAppState();
   render();
 }
 
@@ -677,14 +841,7 @@ async function startPicker(scope, branchId, stepId, field) {
   }
   await ensureContentScript(tab.id);
   await chrome.storage.local.set({
-    [PICKER_KEY]: {
-      status: "pending",
-      scope,
-      branchId,
-      stepId,
-      field,
-      tabId: tab.id
-    }
+    [PICKER_KEY]: { status: "pending", scope, branchId, stepId, field, tabId: tab.id }
   });
   await chrome.tabs.sendMessage(tab.id, { type: "START_ELEMENT_PICKER", payload: { stepId, field } });
 }
@@ -710,85 +867,51 @@ async function handlePickerStorage(selection, initialLoad = false) {
 }
 
 function serializeState() {
+  const workflow = getCurrentWorkflow();
+  return workflow ? structuredClone(workflow.data) : createDefaultWorkflowData();
+}
+
+function exportCurrentWorkflowPayload() {
+  const workflow = getCurrentWorkflow();
   return {
-    runConfig: {
-      repeatMode: state.runConfig.repeatMode,
-      repeatCount: Math.max(1, Number(state.runConfig.repeatCount) || 1)
-    },
-    steps: state.steps.map(serializeStep),
-    branches: state.branches.map((branch) => ({
-      id: branch.id,
-      name: branch.name,
-      steps: branch.steps.map(serializeStep)
-    }))
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    workflow: {
+      id: workflow?.id || createId(),
+      name: workflow?.name || "未命名流程",
+      data: serializeState()
+    }
   };
 }
 
-function serializeStep(step) {
-  if (step.action === "ifExists") {
-    return {
-      action: "ifExists",
-      conditionType: step.conditionType || "exists",
-      selector: step.selector,
-      textOperator: step.textOperator,
-      expectedText: step.expectedText,
-      numberOperator: step.numberOperator,
-      expectedNumber: Number(step.expectedNumber) || 0,
-      then: [serializeBranchAction(step, "then")],
-      else: serializeElse(step)
-    };
+async function exportWorkflow() {
+  const workflow = getCurrentWorkflow();
+  if (!workflow) {
+    return;
   }
-
-  const base = { action: step.action };
-  if ("selector" in step) {
-    base.selector = step.selector;
-  }
-  if ("text" in step) {
-    base.text = step.text;
-  }
-  if ("clear" in step) {
-    base.clear = step.clear;
-  }
-  if ("ms" in step) {
-    base.ms = Number(step.ms) || 0;
-  }
-  if ("timeout" in step) {
-    base.timeout = Number(step.timeout) || 0;
-  }
-  if ("message" in step) {
-    base.message = step.message;
-  }
-  return base;
+  const payload = exportCurrentWorkflowPayload();
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `${workflow.name || "workflow"}.json`;
+  link.click();
+  URL.revokeObjectURL(url);
+  setStatus("已保存", "success");
+  setOutput("已导出当前流程。");
 }
 
-function serializeBranchAction(step, prefix) {
-  const action = step[`${prefix}Action`];
-  if (action === "branch") {
-    return { action: "branch", branchId: step[`${prefix}BranchId`] || "" };
-  }
-  if (action === "click") {
-    return { action: "click", selector: step.selector };
-  }
-  if (action === "type") {
-    return { action: "type", selector: step.selector, text: step[`${prefix}Text`], clear: true };
-  }
-  if (action === "wait") {
-    return { action: "wait", ms: Number(step[`${prefix}Ms`]) || 0 };
-  }
-  return { action: "log", message: step[`${prefix}Message`] || "" };
-}
-
-function serializeElse(step) {
-  if (step.elseAction === "retry") {
-    return { action: "retry", delay: Number(step.elseRetryDelay) || 1000 };
-  }
-  if (step.elseAction === "stop") {
-    return { action: "stop" };
-  }
-  if (step.elseAction === "branch") {
-    return { action: "branch", branchId: step.elseBranchId || "" };
-  }
-  return { action: "next" };
+async function importWorkflowFromFile(file) {
+  const text = await file.text();
+  const parsed = JSON.parse(text);
+  const rawWorkflow = parsed?.workflow || parsed;
+  const imported = createWorkflow(rawWorkflow?.name || file.name.replace(/\.json$/i, ""), rawWorkflow?.data || rawWorkflow);
+  appState.workflows.push(imported);
+  appState.currentWorkflowId = imported.id;
+  await persistAppState();
+  render();
+  setStatus("已保存", "success");
+  setOutput("已导入流程。");
 }
 
 async function runScript() {
@@ -817,7 +940,7 @@ async function runScript() {
   setOutput(response.result);
 }
 
-addStepButton.addEventListener("click", async () => {
+addStepButton.addEventListener("click", () => {
   addStepToScope("main", addActionSelect.value);
   setStatus("空闲", "idle");
 });
@@ -828,14 +951,23 @@ addBranchButton.addEventListener("click", () => {
 });
 
 saveButton.addEventListener("click", async () => {
-  await persistState();
-  setStatus("已保存", "success");
-  setOutput("流程已保存到 chrome.storage.local。");
+  const workflow = getCurrentWorkflow();
+  if (workflow) {
+    touchWorkflow(workflow);
+    await persistAppState();
+    setStatus("已保存", "success");
+    setOutput("当前流程已保存。");
+  }
 });
 
 resetButton.addEventListener("click", async () => {
-  state = structuredClone(sampleState);
-  await persistState();
+  const workflow = getCurrentWorkflow();
+  if (!workflow) {
+    return;
+  }
+  workflow.data = normalizeWorkflowData(createDefaultWorkflowData());
+  touchWorkflow(workflow);
+  await persistAppState();
   render();
   setStatus("空闲", "idle");
   setOutput("已恢复示例流程。");
@@ -843,11 +975,74 @@ resetButton.addEventListener("click", async () => {
 
 runButton.addEventListener("click", async () => {
   try {
-    await persistState();
+    await persistAppState();
     await runScript();
   } catch (error) {
     setStatus("错误", "error");
     setOutput(error.message);
+  }
+});
+
+workflowManager.addEventListener("input", (event) => {
+  const target = event.target;
+  if (target.dataset.workflowField === "workflowName") {
+    updateWorkflowName(target.value);
+  }
+});
+
+workflowManager.addEventListener("change", (event) => {
+  const target = event.target;
+  if (target.dataset.workflowField === "currentWorkflowId") {
+    switchWorkflow(target.value);
+  }
+});
+
+workflowManager.addEventListener("click", async (event) => {
+  const button = event.target.closest("button");
+  if (!button) {
+    return;
+  }
+
+  try {
+    if (button.id === "newWorkflowButton") {
+      addWorkflow();
+      return;
+    }
+    if (button.id === "duplicateWorkflowButton") {
+      duplicateWorkflow();
+      return;
+    }
+    if (button.id === "deleteWorkflowButton") {
+      deleteWorkflow();
+      return;
+    }
+    if (button.id === "importWorkflowButton") {
+      importInput.click();
+      return;
+    }
+    if (button.id === "exportWorkflowButton") {
+      await exportWorkflow();
+      return;
+    }
+  } catch (error) {
+    setStatus("错误", "error");
+    setOutput(error.message);
+  }
+});
+
+importInput.addEventListener("change", async () => {
+  const [file] = importInput.files || [];
+  if (!file) {
+    return;
+  }
+
+  try {
+    await importWorkflowFromFile(file);
+  } catch (error) {
+    setStatus("错误", "error");
+    setOutput(`导入失败：${error.message}`);
+  } finally {
+    importInput.value = "";
   }
 });
 
@@ -923,7 +1118,7 @@ document.body.addEventListener("click", async (event) => {
       return;
     }
     if (button.classList.contains("picker-button") && stepCard) {
-      await persistState();
+      await persistAppState();
       await startPicker(stepCard.dataset.scope || "main", stepCard.dataset.branchId || "", stepCard.dataset.stepId, button.dataset.pickField);
       setStatus("选取中", "running");
       setOutput("元素选取模式已开启。请切回网页并点击目标元素。");
@@ -953,8 +1148,8 @@ chrome.storage.onChanged.addListener(async (changes, areaName) => {
   }
 });
 
-loadState().then(() => {
+loadAppState().then(() => {
   render();
   setStatus("空闲", "idle");
-  setOutput("准备就绪。先建立分支，再让条件判断跳转到对应分支。");
+  setOutput("准备就绪。你可以保存多个流程，并导入或导出流程。");
 });

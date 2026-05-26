@@ -11,8 +11,14 @@
       <header class="hero">
         <p class="eyebrow">可视化编辑</p>
         <h1>网页自动化搭建器</h1>
-        <p class="subtitle">先搭主流程，再建立分支，让条件判断按结果跳转到不同分支执行。</p>
+        <p class="subtitle">保存多个流程，按需切换，支持导入和导出流程。</p>
       </header>
+
+      <section class="panel">
+        <strong>流程库</strong>
+        <div id="workflowManager" class="fields"></div>
+        <input id="importInput" type="file" accept="application/json,.json" hidden>
+      </section>
 
       <section class="panel">
         <strong>运行设置</strong>
@@ -48,7 +54,7 @@
       <section class="panel">
         <div class="actions">
           <button id="runButton" class="primary">运行流程</button>
-          <button id="saveButton">保存流程</button>
+          <button id="saveButton">保存当前流程</button>
           <button id="resetButton">恢复示例</button>
         </div>
         <div class="status-row">
@@ -109,7 +115,6 @@
         </div>
       </section>
     </template>
-
     <script src="popup.js"></script>
   </body>
 </html>
