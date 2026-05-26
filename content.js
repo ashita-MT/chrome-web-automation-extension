@@ -54,8 +54,14 @@ async function executeSteps(steps, logs) {
     }
 
     logs.push(`Start ${label}: ${step.action}`);
-    await executeStep(step, logs);
+    const result = await executeStep(step, logs);
+    if (result?.control === "stop") {
+      logs.push("Workflow stopped.");
+      return result;
+    }
   }
+
+  return { control: "continue" };
 }
 
 async function executeStep(step, logs) {
@@ -77,22 +83,151 @@ async function executeStep(step, logs) {
       logs.push(`Wait for ${step.selector}`);
       return;
     case "ifExists": {
-      const matched = Boolean(document.querySelector(step.selector));
-      logs.push(`Condition ${step.selector}: ${matched ? "found" : "not found"}`);
+      const evaluation = evaluateCondition(step);
+      const matched = evaluation.matched;
+      logs.push(evaluation.logMessage);
       if (matched && Array.isArray(step.then)) {
-        await executeSteps(step.then, logs);
+        return executeSteps(step.then, logs);
       }
-      if (!matched && Array.isArray(step.else)) {
-        await executeSteps(step.else, logs);
+      if (!matched) {
+        return handleIfMissing(step, logs);
       }
-      return;
+      return { control: "continue" };
     }
     case "log":
       logs.push(step.message || "");
-      return;
+      return { control: "continue" };
     default:
       throw new Error(`Unsupported action: ${step.action}`);
   }
+}
+
+async function handleIfMissing(step, logs) {
+  const elseConfig = Array.isArray(step.else) ? { action: "next" } : step.else || { action: "next" };
+
+  if (elseConfig.action === "stop") {
+    logs.push("Condition failed, stopping workflow.");
+    return { control: "stop" };
+  }
+
+  if (elseConfig.action === "retry") {
+    const delay = Number(elseConfig.delay) || 1000;
+    logs.push(`Condition failed, retry after ${delay}ms.`);
+    await sleep(delay);
+    return executeStep(step, logs);
+  }
+
+  logs.push("Condition failed, continue to next step.");
+  return { control: "continue" };
+}
+
+function evaluateCondition(step) {
+  const conditionType = step.conditionType || "exists";
+
+  if (conditionType === "text") {
+    return evaluateTextCondition(step);
+  }
+
+  if (conditionType === "number") {
+    return evaluateNumberCondition(step);
+  }
+
+  const matched = Boolean(document.querySelector(step.selector));
+  return {
+    matched,
+    logMessage: `Condition exists ${step.selector}: ${matched ? "matched" : "not matched"}`
+  };
+}
+
+function evaluateTextCondition(step) {
+  const element = document.querySelector(step.selector);
+  if (!element) {
+    return {
+      matched: false,
+      logMessage: `Condition text ${step.selector}: element not found`
+    };
+  }
+
+  const actualText = extractElementText(element);
+  const expectedText = String(step.expectedText ?? "");
+  const operator = step.textOperator || "contains";
+  let matched = false;
+
+  if (operator === "equals") {
+    matched = actualText === expectedText;
+  } else if (operator === "notEquals") {
+    matched = actualText !== expectedText;
+  } else if (operator === "startsWith") {
+    matched = actualText.startsWith(expectedText);
+  } else if (operator === "endsWith") {
+    matched = actualText.endsWith(expectedText);
+  } else {
+    matched = actualText.includes(expectedText);
+  }
+
+  return {
+    matched,
+    logMessage: `Condition text ${step.selector}: "${actualText}" ${matched ? "matched" : "did not match"} ${operator} "${expectedText}"`
+  };
+}
+
+function evaluateNumberCondition(step) {
+  const element = document.querySelector(step.selector);
+  if (!element) {
+    return {
+      matched: false,
+      logMessage: `Condition number ${step.selector}: element not found`
+    };
+  }
+
+  const actualText = extractElementText(element);
+  const actualNumber = extractFirstNumber(actualText);
+  const expectedNumber = Number(step.expectedNumber) || 0;
+  const operator = step.numberOperator || ">=";
+
+  if (actualNumber === null) {
+    return {
+      matched: false,
+      logMessage: `Condition number ${step.selector}: no number found in "${actualText}"`
+    };
+  }
+
+  let matched = false;
+  if (operator === ">") {
+    matched = actualNumber > expectedNumber;
+  } else if (operator === ">=") {
+    matched = actualNumber >= expectedNumber;
+  } else if (operator === "==") {
+    matched = actualNumber === expectedNumber;
+  } else if (operator === "<=") {
+    matched = actualNumber <= expectedNumber;
+  } else if (operator === "<") {
+    matched = actualNumber < expectedNumber;
+  }
+
+  return {
+    matched,
+    logMessage: `Condition number ${step.selector}: ${actualNumber} ${matched ? "matched" : "did not match"} ${operator} ${expectedNumber}`
+  };
+}
+
+function extractElementText(element) {
+  if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) {
+    return String(element.value || "").trim();
+  }
+
+  return String(element.textContent || "").trim().replace(/\s+/g, " ");
+}
+
+function extractFirstNumber(text) {
+  const normalized = String(text).replace(/,/g, "");
+  const match = normalized.match(/-?\d+(\.\d+)?/);
+  if (!match) {
+    return null;
+  }
+
+  const value = Number(match[0]);
+  return Number.isFinite(value) ? value : null;
 }
 
 function requireElement(selector) {

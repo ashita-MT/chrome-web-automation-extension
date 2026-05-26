@@ -18,15 +18,18 @@ const sampleState = {
       name: "处理接受按钮",
       collapsed: false,
       action: "ifExists",
+      conditionType: "exists",
       selector: "button.accept, .accept-btn",
+      textOperator: "contains",
+      expectedText: "",
+      numberOperator: ">=",
+      expectedNumber: 0,
       thenAction: "click",
       thenText: "",
       thenMs: 1000,
       thenMessage: "",
-      elseAction: "log",
-      elseText: "",
-      elseMs: 1000,
-      elseMessage: "没有找到接受按钮，继续执行。"
+      elseAction: "next",
+      elseRetryDelay: 1000
     },
     {
       id: createId(),
@@ -62,9 +65,8 @@ function createId() {
 }
 
 function createStep(action) {
-  const id = createId();
   const base = {
-    id,
+    id: createId(),
     name: "",
     collapsed: false,
     action
@@ -82,15 +84,18 @@ function createStep(action) {
     case "ifExists":
       return {
         ...base,
+        conditionType: "exists",
         selector: "",
+        textOperator: "contains",
+        expectedText: "",
+        numberOperator: ">=",
+        expectedNumber: 0,
         thenAction: "click",
         thenText: "",
         thenMs: 1000,
         thenMessage: "",
-        elseAction: "log",
-        elseText: "",
-        elseMs: 1000,
-        elseMessage: "没有找到元素，跳过。"
+        elseAction: "next",
+        elseRetryDelay: 1000
       };
     case "log":
       return { ...base, message: "" };
@@ -175,38 +180,37 @@ function render() {
 }
 
 function buildFields(step) {
-  const common = [actionField(step)];
+  const fields = [actionField(step)];
 
   switch (step.action) {
     case "click":
-      return [...common, selectorField(step, "selector")];
+      fields.push(selectorField(step, "selector"));
+      break;
     case "type":
-      return [
-        ...common,
-        selectorField(step, "selector"),
-        textField(step, "text", "输入内容"),
-        checkboxField(step, "clear", "输入前先清空原值")
-      ];
+      fields.push(selectorField(step, "selector"));
+      fields.push(textField(step, "text", "输入内容"));
+      fields.push(checkboxField(step, "clear", "输入前先清空原值"));
+      break;
     case "wait":
-      return [...common, numberField(step, "ms", "等待时间（毫秒）", 0)];
+      fields.push(numberField(step, "ms", "等待时间（毫秒）", 0));
+      break;
     case "waitFor":
-      return [
-        ...common,
-        selectorField(step, "selector"),
-        numberField(step, "timeout", "超时时间（毫秒）", 0)
-      ];
+      fields.push(selectorField(step, "selector"));
+      fields.push(numberField(step, "timeout", "超时时间（毫秒）", 0));
+      break;
     case "ifExists":
-      return [
-        ...common,
-        selectorField(step, "selector", "条件目标选择器"),
-        branchGroup(step, "then", "满足条件时"),
-        branchGroup(step, "else", "不满足条件时")
-      ];
+      fields.push(...conditionFields(step));
+      fields.push(branchGroup(step, "then", "满足条件时"));
+      fields.push(elseGroup(step));
+      break;
     case "log":
-      return [...common, textAreaField(step, "message", "日志内容")];
+      fields.push(textAreaField(step, "message", "日志内容"));
+      break;
     default:
-      return common;
+      break;
   }
+
+  return fields;
 }
 
 function actionField(step) {
@@ -234,6 +238,162 @@ function selectorField(step, field, label = "目标选择器") {
         <button type="button" class="picker-button" data-pick-field="${field}">网页选取</button>
       </div>
       <p class="step-tip">点击“网页选取”后，切回网页并单击目标元素。</p>
+    `
+  );
+}
+
+function conditionFields(step) {
+  const blocks = [
+    fieldBlock(
+      "判断类型",
+      `
+        <select data-field="conditionType">
+          <option value="exists" ${step.conditionType === "exists" ? "selected" : ""}>元素是否存在</option>
+          <option value="text" ${step.conditionType === "text" ? "selected" : ""}>文本比对</option>
+          <option value="number" ${step.conditionType === "number" ? "selected" : ""}>数字比较</option>
+        </select>
+      `
+    ),
+    selectorField(step, "selector", "条件目标选择器")
+  ];
+
+  if (step.conditionType === "text") {
+    blocks.push(
+      fieldBlock(
+        "文本比较方式",
+        `
+          <select data-field="textOperator">
+            <option value="contains" ${step.textOperator === "contains" ? "selected" : ""}>包含</option>
+            <option value="equals" ${step.textOperator === "equals" ? "selected" : ""}>等于</option>
+            <option value="notEquals" ${step.textOperator === "notEquals" ? "selected" : ""}>不等于</option>
+            <option value="startsWith" ${step.textOperator === "startsWith" ? "selected" : ""}>开头是</option>
+            <option value="endsWith" ${step.textOperator === "endsWith" ? "selected" : ""}>结尾是</option>
+          </select>
+        `
+      )
+    );
+    blocks.push(textField(step, "expectedText", "对比文本"));
+  }
+
+  if (step.conditionType === "number") {
+    blocks.push(
+      fieldBlock(
+        "数字比较方式",
+        `
+          <select data-field="numberOperator">
+            <option value=">" ${step.numberOperator === ">" ? "selected" : ""}>大于</option>
+            <option value=">=" ${step.numberOperator === ">=" ? "selected" : ""}>大于等于</option>
+            <option value="==" ${step.numberOperator === "==" ? "selected" : ""}>等于</option>
+            <option value="<=" ${step.numberOperator === "<=" ? "selected" : ""}>小于等于</option>
+            <option value="<" ${step.numberOperator === "<" ? "selected" : ""}>小于</option>
+          </select>
+        `
+      )
+    );
+    blocks.push(numberField(step, "expectedNumber", "对比数字", 0));
+    blocks.push(
+      fieldBlock(
+        "说明",
+        '<p class="step-tip">会从目标元素文本中提取数字，例如“¥123.50”会提取为 123.50。</p>'
+      )
+    );
+  }
+
+  return blocks;
+}
+
+function branchGroup(step, prefix, title) {
+  const actionKey = `${prefix}Action`;
+  const textKey = `${prefix}Text`;
+  const msKey = `${prefix}Ms`;
+  const messageKey = `${prefix}Message`;
+  const action = step[actionKey];
+
+  let extraField = "";
+
+  if (action === "type") {
+    extraField = `
+      <div class="field">
+        <label>输入内容</label>
+        <input data-field="${textKey}" value="${escapeAttr(step[textKey] || "")}" placeholder="请输入内容">
+      </div>
+      <p class="step-tip">会对上面的条件目标元素执行输入。</p>
+    `;
+  }
+
+  if (action === "wait") {
+    extraField = `
+      <div class="field">
+        <label>等待时间（毫秒）</label>
+        <input type="number" min="0" data-field="${msKey}" value="${Number(step[msKey] ?? 1000)}">
+      </div>
+    `;
+  }
+
+  if (action === "log") {
+    extraField = `
+      <div class="field">
+        <label>日志内容</label>
+        <textarea data-field="${messageKey}" placeholder="请输入说明">${escapeHtml(step[messageKey] || "")}</textarea>
+      </div>
+    `;
+  }
+
+  if (action === "click") {
+    extraField = '<p class="step-tip">会直接点击上面的条件目标元素。</p>';
+  }
+
+  return fieldBlock(
+    title,
+    `
+      <div class="field">
+        <label>分支动作</label>
+        <select data-field="${actionKey}">
+          <option value="click" ${action === "click" ? "selected" : ""}>点击条件目标</option>
+          <option value="type" ${action === "type" ? "selected" : ""}>向条件目标输入文本</option>
+          <option value="wait" ${action === "wait" ? "selected" : ""}>等待时间</option>
+          <option value="log" ${action === "log" ? "selected" : ""}>写入日志</option>
+        </select>
+      </div>
+      ${extraField}
+    `
+  );
+}
+
+function elseGroup(step) {
+  const action = step.elseAction;
+  let extraField = "";
+
+  if (action === "retry") {
+    extraField = `
+      <div class="field">
+        <label>重试延迟（毫秒）</label>
+        <input type="number" min="0" data-field="elseRetryDelay" value="${Number(step.elseRetryDelay ?? 1000)}">
+      </div>
+      <p class="step-tip">未满足条件时，会等待这段时间后重新检查当前条件。</p>
+    `;
+  }
+
+  if (action === "next") {
+    extraField = '<p class="step-tip">未满足条件时，直接继续执行下一步。</p>';
+  }
+
+  if (action === "stop") {
+    extraField = '<p class="step-tip">未满足条件时，立即停止整个流程。</p>';
+  }
+
+  return fieldBlock(
+    "不满足条件时",
+    `
+      <div class="field">
+        <label>处理方式</label>
+        <select data-field="elseAction">
+          <option value="next" ${action === "next" ? "selected" : ""}>直接进行下一步</option>
+          <option value="stop" ${action === "stop" ? "selected" : ""}>停止</option>
+          <option value="retry" ${action === "retry" ? "selected" : ""}>重新执行</option>
+        </select>
+      </div>
+      ${extraField}
     `
   );
 }
@@ -271,64 +431,6 @@ function checkboxField(step, field, label) {
   );
 }
 
-function branchGroup(step, prefix, title) {
-  const actionKey = `${prefix}Action`;
-  const textKey = `${prefix}Text`;
-  const msKey = `${prefix}Ms`;
-  const messageKey = `${prefix}Message`;
-  const action = step[actionKey];
-
-  let extraField = "";
-
-  if (action === "type") {
-    extraField = `
-      <div class="field">
-        <label>输入内容</label>
-        <input data-field="${textKey}" value="${escapeAttr(step[textKey] || "")}" placeholder="请输入内容">
-      </div>
-      <p class="step-tip">分支中的输入动作会作用在上面的条件目标元素上。</p>
-    `;
-  }
-
-  if (action === "wait") {
-    extraField = `
-      <div class="field">
-        <label>等待时间（毫秒）</label>
-        <input type="number" min="0" data-field="${msKey}" value="${Number(step[msKey] ?? 1000)}">
-      </div>
-    `;
-  }
-
-  if (action === "log") {
-    extraField = `
-      <div class="field">
-        <label>日志内容</label>
-        <textarea data-field="${messageKey}" placeholder="请输入说明">${escapeHtml(step[messageKey] || "")}</textarea>
-      </div>
-    `;
-  }
-
-  if (action === "click") {
-    extraField = '<p class="step-tip">分支中的点击动作会直接点击上面的条件目标元素。</p>';
-  }
-
-  return fieldBlock(
-    title,
-    `
-      <div class="field">
-        <label>分支动作</label>
-        <select data-field="${actionKey}">
-          <option value="click" ${action === "click" ? "selected" : ""}>点击条件目标</option>
-          <option value="type" ${action === "type" ? "selected" : ""}>向条件目标输入文本</option>
-          <option value="wait" ${action === "wait" ? "selected" : ""}>等待时间</option>
-          <option value="log" ${action === "log" ? "selected" : ""}>写入日志</option>
-        </select>
-      </div>
-      ${extraField}
-    `
-  );
-}
-
 function fieldBlock(label, innerHtml) {
   const wrapper = document.createElement("div");
   wrapper.className = "field";
@@ -358,6 +460,26 @@ function actionLabel(action) {
   }[action] || action;
 }
 
+function textOperatorLabel(operator) {
+  return {
+    contains: "包含",
+    equals: "等于",
+    notEquals: "不等于",
+    startsWith: "开头是",
+    endsWith: "结尾是"
+  }[operator] || "包含";
+}
+
+function numberOperatorLabel(operator) {
+  return {
+    ">": "大于",
+    ">=": "大于等于",
+    "==": "等于",
+    "<=": "小于等于",
+    "<": "小于"
+  }[operator] || "大于等于";
+}
+
 function buildStepSummary(step) {
   const title = step.name || "未命名步骤";
 
@@ -374,7 +496,19 @@ function buildStepSummary(step) {
     return `${title} · 等待 ${step.selector || "未选择元素"} 出现`;
   }
   if (step.action === "ifExists") {
-    return `${title} · 判断 ${step.selector || "未选择元素"} 是否存在`;
+    const elseLabel = {
+      next: "下一步",
+      stop: "停止",
+      retry: `延迟 ${Number(step.elseRetryDelay) || 1000}ms 后重试`
+    }[step.elseAction] || "下一步";
+
+    if (step.conditionType === "text") {
+      return `${title} · 判断 ${step.selector || "未选择元素"} 的文本${textOperatorLabel(step.textOperator)}“${step.expectedText || ""}”，未满足则${elseLabel}`;
+    }
+    if (step.conditionType === "number") {
+      return `${title} · 判断 ${step.selector || "未选择元素"} 的数字${numberOperatorLabel(step.numberOperator)} ${Number(step.expectedNumber) || 0}，未满足则${elseLabel}`;
+    }
+    return `${title} · 判断 ${step.selector || "未选择元素"} 是否存在，未满足则${elseLabel}`;
   }
   if (step.action === "log") {
     return `${title} · ${step.message || "写入日志"}`;
@@ -434,7 +568,6 @@ function toggleStepCollapsed(stepId) {
 
 async function startPicker(stepId, field) {
   const tab = await getActiveTab();
-
   if (!canInspectTab(tab)) {
     throw new Error("请先打开一个普通的 http、https 或本地 file 网页，再进行元素选取。");
   }
@@ -489,9 +622,14 @@ function serializeState() {
       if (step.action === "ifExists") {
         return {
           action: "ifExists",
+          conditionType: step.conditionType || "exists",
           selector: step.selector,
+          textOperator: step.textOperator,
+          expectedText: step.expectedText,
+          numberOperator: step.numberOperator,
+          expectedNumber: Number(step.expectedNumber) || 0,
           then: [serializeBranch(step, "then")],
-          else: [serializeBranch(step, "else")]
+          else: serializeElse(step)
         };
       }
 
@@ -523,32 +661,25 @@ function serializeBranch(step, prefix) {
   const action = step[`${prefix}Action`];
 
   if (action === "click") {
-    return {
-      action: "click",
-      selector: step.selector
-    };
+    return { action: "click", selector: step.selector };
   }
-
   if (action === "type") {
-    return {
-      action: "type",
-      selector: step.selector,
-      text: step[`${prefix}Text`],
-      clear: true
-    };
+    return { action: "type", selector: step.selector, text: step[`${prefix}Text`], clear: true };
   }
-
   if (action === "wait") {
-    return {
-      action: "wait",
-      ms: Number(step[`${prefix}Ms`]) || 0
-    };
+    return { action: "wait", ms: Number(step[`${prefix}Ms`]) || 0 };
   }
+  return { action: "log", message: step[`${prefix}Message`] || "" };
+}
 
-  return {
-    action: "log",
-    message: step[`${prefix}Message`] || ""
-  };
+function serializeElse(step) {
+  if (step.elseAction === "retry") {
+    return { action: "retry", delay: Number(step.elseRetryDelay) || 1000 };
+  }
+  if (step.elseAction === "stop") {
+    return { action: "stop" };
+  }
+  return { action: "next" };
 }
 
 async function runScript() {
@@ -558,20 +689,17 @@ async function runScript() {
   }
 
   await ensureContentScript(tab.id);
-
-  const payload = serializeState();
   setStatus("运行中", "running");
   setOutput("正在将流程发送到当前页面...");
 
   const response = await chrome.tabs.sendMessage(tab.id, {
     type: "RUN_AUTOMATION_SCRIPT",
-    payload
+    payload: serializeState()
   });
 
   if (!response) {
     throw new Error("页面没有返回结果，请刷新网页后重试。");
   }
-
   if (!response.ok) {
     throw new Error(response.error || "流程执行失败。");
   }
@@ -667,11 +795,6 @@ stepsContainer.addEventListener("change", (event) => {
     return;
   }
 
-  if (target.dataset.field === "action") {
-    updateStep(stepId, "action", target.value);
-    return;
-  }
-
   updateStep(stepId, target.dataset.field, target.value);
 });
 
@@ -679,7 +802,6 @@ chrome.storage.onChanged.addListener(async (changes, areaName) => {
   if (areaName !== "local" || !changes[PICKER_KEY]) {
     return;
   }
-
   await handlePickerStorage(changes[PICKER_KEY].newValue);
 });
 
