@@ -1,14 +1,19 @@
 const PICKER_STORAGE_KEY = "visualAutomationPendingPick";
 const PICKER_OVERLAY_ID = "__web_automation_picker_overlay__";
+const PICKER_LABEL_ID = "__web_automation_picker_label__";
 
 let pickerState = null;
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  if (message?.type === "PING_AUTOMATION_BUILDER") {
+    sendResponse({ ok: true });
+    return false;
+  }
+
   if (message?.type === "RUN_AUTOMATION_SCRIPT") {
     runAutomation(message.payload)
       .then((result) => sendResponse({ ok: true, result }))
       .catch((error) => sendResponse({ ok: false, error: error.message }));
-
     return true;
   }
 
@@ -25,7 +30,7 @@ async function runAutomation(payload) {
   const steps = Array.isArray(payload) ? payload : payload?.steps;
 
   if (!Array.isArray(steps)) {
-    throw new Error("脚本格式无效，需要是 steps 数组或直接传入数组。");
+    throw new Error("Invalid workflow payload.");
   }
 
   const logs = [];
@@ -45,10 +50,10 @@ async function executeSteps(steps, logs) {
     const label = `Step ${index + 1}`;
 
     if (!step || typeof step !== "object") {
-      throw new Error(`${label} 不是有效对象。`);
+      throw new Error(`${label} is not a valid object.`);
     }
 
-    logs.push(`开始 ${label}: ${step.action}`);
+    logs.push(`Start ${label}: ${step.action}`);
     await executeStep(step, logs);
   }
 }
@@ -57,23 +62,23 @@ async function executeStep(step, logs) {
   switch (step.action) {
     case "wait":
       await sleep(Number(step.ms) || 0);
-      logs.push(`等待 ${Number(step.ms) || 0}ms`);
+      logs.push(`Wait ${Number(step.ms) || 0}ms`);
       return;
     case "click":
       clickElement(requireElement(step.selector));
-      logs.push(`点击 ${step.selector}`);
+      logs.push(`Click ${step.selector}`);
       return;
     case "type":
       typeIntoElement(requireElement(step.selector), step.text ?? "", Boolean(step.clear));
-      logs.push(`输入到 ${step.selector}`);
+      logs.push(`Type into ${step.selector}`);
       return;
     case "waitFor":
       await waitForSelector(step.selector, Number(step.timeout) || 5000);
-      logs.push(`等待元素出现 ${step.selector}`);
+      logs.push(`Wait for ${step.selector}`);
       return;
     case "ifExists": {
       const matched = Boolean(document.querySelector(step.selector));
-      logs.push(`条件 ${step.selector}: ${matched ? "存在" : "不存在"}`);
+      logs.push(`Condition ${step.selector}: ${matched ? "found" : "not found"}`);
       if (matched && Array.isArray(step.then)) {
         await executeSteps(step.then, logs);
       }
@@ -86,18 +91,18 @@ async function executeStep(step, logs) {
       logs.push(step.message || "");
       return;
     default:
-      throw new Error(`不支持的 action: ${step.action}`);
+      throw new Error(`Unsupported action: ${step.action}`);
   }
 }
 
 function requireElement(selector) {
   if (!selector) {
-    throw new Error("缺少 selector。");
+    throw new Error("Missing selector.");
   }
 
   const element = document.querySelector(selector);
   if (!element) {
-    throw new Error(`未找到元素: ${selector}`);
+    throw new Error(`Element not found: ${selector}`);
   }
 
   return element;
@@ -117,11 +122,10 @@ function clickElement(element) {
 
 function typeIntoElement(element, text, clear) {
   if (!(element instanceof HTMLInputElement) && !(element instanceof HTMLTextAreaElement)) {
-    throw new Error("type 仅支持 input 或 textarea。");
+    throw new Error("Type only supports input and textarea.");
   }
 
   element.focus();
-
   if (clear) {
     element.value = "";
   }
@@ -149,7 +153,7 @@ function waitForSelector(selector, timeout) {
 
       if (Date.now() - startedAt >= timeout) {
         window.clearInterval(timer);
-        reject(new Error(`等待超时: ${selector}`));
+        reject(new Error(`Timed out waiting for: ${selector}`));
       }
     }, 200);
   });
@@ -162,11 +166,19 @@ function sleep(ms) {
 function startElementPicker(payload) {
   stopElementPicker();
 
+  const overlay = ensurePickerOverlay();
+  const label = ensurePickerLabel();
+
   pickerState = {
     stepId: payload?.stepId,
     field: payload?.field,
-    overlay: ensurePickerOverlay()
+    overlay,
+    label
   };
+
+  label.textContent = "Picker active: hover to preview, click to capture, Esc to cancel";
+  overlay.style.display = "none";
+  label.style.display = "block";
 
   document.addEventListener("mousemove", handlePickerMove, true);
   document.addEventListener("click", handlePickerClick, true);
@@ -178,25 +190,25 @@ function stopElementPicker() {
   document.removeEventListener("click", handlePickerClick, true);
   document.removeEventListener("keydown", handlePickerKeydown, true);
 
-  const overlay = document.getElementById(PICKER_OVERLAY_ID);
-  if (overlay) {
-    overlay.remove();
-  }
+  document.getElementById(PICKER_OVERLAY_ID)?.remove();
+  document.getElementById(PICKER_LABEL_ID)?.remove();
 
   pickerState = null;
 }
 
 function handlePickerMove(event) {
-  if (!pickerState?.overlay) {
+  if (!pickerState?.overlay || !pickerState?.label) {
     return;
   }
 
   const element = event.target instanceof Element ? event.target : null;
-  if (!element || element.id === PICKER_OVERLAY_ID) {
+  if (!element || element.id === PICKER_OVERLAY_ID || element.id === PICKER_LABEL_ID) {
     return;
   }
 
   const rect = element.getBoundingClientRect();
+  const selector = buildSelector(element);
+
   Object.assign(pickerState.overlay.style, {
     display: "block",
     top: `${rect.top + window.scrollY}px`,
@@ -204,6 +216,8 @@ function handlePickerMove(event) {
     width: `${rect.width}px`,
     height: `${rect.height}px`
   });
+
+  pickerState.label.textContent = `Picking: ${selector}`;
 }
 
 async function handlePickerClick(event) {
@@ -212,7 +226,7 @@ async function handlePickerClick(event) {
   }
 
   const element = event.target instanceof Element ? event.target : null;
-  if (!element || element.id === PICKER_OVERLAY_ID) {
+  if (!element || element.id === PICKER_OVERLAY_ID || element.id === PICKER_LABEL_ID) {
     return;
   }
 
@@ -221,6 +235,7 @@ async function handlePickerClick(event) {
   event.stopImmediatePropagation();
 
   const selector = buildSelector(element);
+
   await chrome.storage.local.set({
     [PICKER_STORAGE_KEY]: {
       status: "picked",
@@ -256,38 +271,61 @@ function ensurePickerOverlay() {
   overlay.id = PICKER_OVERLAY_ID;
   Object.assign(overlay.style, {
     position: "absolute",
-    zIndex: "2147483647",
+    zIndex: "2147483646",
     border: "2px solid #0e8f73",
     background: "rgba(14, 143, 115, 0.14)",
     borderRadius: "8px",
     pointerEvents: "none",
+    boxSizing: "border-box",
     boxShadow: "0 0 0 999999px rgba(15, 23, 42, 0.08)"
   });
   document.documentElement.appendChild(overlay);
   return overlay;
 }
 
+function ensurePickerLabel() {
+  const label = document.createElement("div");
+  label.id = PICKER_LABEL_ID;
+  Object.assign(label.style, {
+    position: "fixed",
+    top: "16px",
+    right: "16px",
+    zIndex: "2147483647",
+    maxWidth: "min(520px, calc(100vw - 32px))",
+    padding: "10px 12px",
+    borderRadius: "12px",
+    background: "rgba(15, 23, 42, 0.92)",
+    color: "#f8fafc",
+    font: "12px/1.4 Segoe UI, sans-serif",
+    boxShadow: "0 12px 24px rgba(15, 23, 42, 0.28)",
+    pointerEvents: "none"
+  });
+  document.documentElement.appendChild(label);
+  return label;
+}
+
 function buildSelector(element) {
-  if (element.id && isSimpleIdentifier(element.id)) {
+  if (element.id) {
     return `#${cssEscape(element.id)}`;
+  }
+
+  const attributeSelector = buildAttributeSelector(element);
+  if (attributeSelector) {
+    return attributeSelector;
   }
 
   const parts = [];
   let current = element;
 
-  while (current && current.nodeType === Node.ELEMENT_NODE && current !== document.body) {
+  while (current && current.nodeType === Node.ELEMENT_NODE && current !== document.documentElement) {
     let selector = current.localName;
     if (!selector) {
       break;
     }
 
-    if (current.classList.length) {
-      const classNames = Array.from(current.classList)
-        .filter(isSimpleIdentifier)
-        .slice(0, 2);
-      if (classNames.length) {
-        selector += `.${classNames.map(cssEscape).join(".")}`;
-      }
+    const classNames = Array.from(current.classList).filter(Boolean).slice(0, 2);
+    if (classNames.length) {
+      selector += `.${classNames.map(cssEscape).join(".")}`;
     }
 
     const siblingIndex = nthOfTypeIndex(current);
@@ -295,7 +333,7 @@ function buildSelector(element) {
     parts.unshift(selector);
 
     const combined = parts.join(" > ");
-    if (document.querySelectorAll(combined).length === 1) {
+    if (isUniqueSelector(combined)) {
       return combined;
     }
 
@@ -303,6 +341,37 @@ function buildSelector(element) {
   }
 
   return parts.join(" > ");
+}
+
+function buildAttributeSelector(element) {
+  const candidates = [
+    ["name", element.getAttribute("name")],
+    ["data-testid", element.getAttribute("data-testid")],
+    ["data-test", element.getAttribute("data-test")],
+    ["aria-label", element.getAttribute("aria-label")],
+    ["placeholder", element.getAttribute("placeholder")]
+  ];
+
+  for (const [attr, value] of candidates) {
+    if (!value) {
+      continue;
+    }
+
+    const selector = `${element.localName}[${attr}="${cssEscapeAttribute(value)}"]`;
+    if (isUniqueSelector(selector)) {
+      return selector;
+    }
+  }
+
+  return "";
+}
+
+function isUniqueSelector(selector) {
+  try {
+    return document.querySelectorAll(selector).length === 1;
+  } catch (_error) {
+    return false;
+  }
 }
 
 function nthOfTypeIndex(element) {
@@ -318,13 +387,14 @@ function nthOfTypeIndex(element) {
   return index;
 }
 
-function isSimpleIdentifier(value) {
-  return /^[A-Za-z_][A-Za-z0-9_-]*$/.test(value);
-}
-
 function cssEscape(value) {
   if (window.CSS?.escape) {
     return window.CSS.escape(value);
   }
+
   return String(value).replace(/[^A-Za-z0-9_-]/g, "\\$&");
+}
+
+function cssEscapeAttribute(value) {
+  return String(value).replace(/["\\]/g, "\\$&");
 }

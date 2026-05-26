@@ -1,6 +1,5 @@
 :root {
   color-scheme: light;
-  --bg: #f5efe7;
   --panel: rgba(255, 251, 245, 0.94);
   --panel-border: rgba(88, 61, 36, 0.14);
   --ink: #2f241b;
@@ -73,7 +72,8 @@ h1 {
 .actions,
 .status-row,
 .step-head,
-.step-buttons {
+.step-buttons,
+.field-inline {
   display: flex;
   gap: 8px;
 }
@@ -100,11 +100,28 @@ h1 {
   border: 1px solid rgba(88, 61, 36, 0.1);
 }
 
+.step-main {
+  min-width: 0;
+  flex: 1;
+}
+
 .step-index {
   margin: 0 0 6px;
   color: var(--muted);
   font-size: 12px;
   font-weight: 700;
+}
+
+.step-name-input {
+  margin-bottom: 6px;
+  font-weight: 700;
+}
+
+.step-summary {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
 }
 
 .fields {
@@ -113,19 +130,17 @@ h1 {
   margin-top: 12px;
 }
 
+.step-card.collapsed .fields {
+  display: none;
+}
+
+.step-card.collapsed .step-summary {
+  display: block;
+}
+
 .field {
   display: grid;
   gap: 6px;
-}
-
-.field.two-cols {
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
-}
-
-.field-inline {
-  display: flex;
-  gap: 8px;
 }
 
 label {

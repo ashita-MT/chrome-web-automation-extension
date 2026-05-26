@@ -3,15 +3,15 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Web Automation Builder</title>
+    <title>网页自动化搭建器</title>
     <link rel="stylesheet" href="popup.css">
   </head>
   <body>
     <main class="app">
       <header class="hero">
-        <p class="eyebrow">Visual Builder</p>
+        <p class="eyebrow">可视化编辑</p>
         <h1>网页自动化搭建器</h1>
-        <p class="subtitle">选中网页元素，再配置点击、输入、等待和条件判断。</p>
+        <p class="subtitle">先给步骤命名，再选取网页元素，最后配置点击、输入、等待和条件判断。</p>
       </header>
 
       <section class="panel">
@@ -37,7 +37,7 @@
         </div>
         <div class="status-row">
           <strong>运行结果</strong>
-          <span id="statusBadge" class="badge idle">Idle</span>
+          <span id="statusBadge" class="badge idle">空闲</span>
         </div>
         <pre id="output"></pre>
       </section>
@@ -46,18 +46,13 @@
     <template id="stepTemplate">
       <article class="step-card">
         <div class="step-head">
-          <div>
+          <div class="step-main">
             <p class="step-index"></p>
-            <select class="action-select">
-              <option value="click">点击元素</option>
-              <option value="type">输入文本</option>
-              <option value="wait">等待时间</option>
-              <option value="waitFor">等待元素出现</option>
-              <option value="ifExists">条件判断</option>
-              <option value="log">日志说明</option>
-            </select>
+            <input class="step-name-input" data-field="name" placeholder="请输入步骤名称">
+            <p class="step-summary"></p>
           </div>
           <div class="step-buttons">
+            <button class="ghost toggle-collapse" type="button">折叠</button>
             <button class="ghost move-up" type="button">上移</button>
             <button class="ghost move-down" type="button">下移</button>
             <button class="danger delete-step" type="button">删除</button>
