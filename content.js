@@ -28,13 +28,15 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 
 async function runAutomation(payload) {
   const steps = Array.isArray(payload) ? payload : payload?.steps;
+  const runConfig = payload?.runConfig || { repeatMode: "once", repeatCount: 1 };
+  const branchMap = buildBranchMap(payload?.branches || []);
 
   if (!Array.isArray(steps)) {
     throw new Error("Invalid workflow payload.");
   }
 
   const logs = [];
-  await executeSteps(steps, logs);
+  await executeWorkflowRuns(steps, logs, runConfig, branchMap);
 
   return {
     url: window.location.href,
@@ -44,7 +46,29 @@ async function runAutomation(payload) {
   };
 }
 
-async function executeSteps(steps, logs) {
+async function executeWorkflowRuns(steps, logs, runConfig, branchMap) {
+  const repeatMode = runConfig.repeatMode || "once";
+  const repeatCount = Math.max(1, Number(runConfig.repeatCount) || 1);
+  const maxRuns = repeatMode === "count" ? repeatCount : repeatMode === "infinite" ? Number.POSITIVE_INFINITY : 1;
+
+  let runIndex = 0;
+  while (runIndex < maxRuns) {
+    runIndex += 1;
+    logs.push(`Run ${runIndex} started.`);
+    const result = await executeSteps(steps, logs, branchMap);
+    logs.push(`Run ${runIndex} finished.`);
+    if (result?.control === "stop") {
+      return result;
+    }
+    if (repeatMode === "once") {
+      break;
+    }
+  }
+
+  return { control: "continue" };
+}
+
+async function executeSteps(steps, logs, branchMap) {
   for (let index = 0; index < steps.length; index += 1) {
     const step = steps[index];
     const label = `Step ${index + 1}`;
@@ -54,7 +78,7 @@ async function executeSteps(steps, logs) {
     }
 
     logs.push(`Start ${label}: ${step.action}`);
-    const result = await executeStep(step, logs);
+    const result = await executeStep(step, logs, branchMap);
     if (result?.control === "stop") {
       logs.push("Workflow stopped.");
       return result;
@@ -64,7 +88,7 @@ async function executeSteps(steps, logs) {
   return { control: "continue" };
 }
 
-async function executeStep(step, logs) {
+async function executeStep(step, logs, branchMap) {
   switch (step.action) {
     case "wait":
       await sleep(Number(step.ms) || 0);
@@ -87,13 +111,15 @@ async function executeStep(step, logs) {
       const matched = evaluation.matched;
       logs.push(evaluation.logMessage);
       if (matched && Array.isArray(step.then)) {
-        return executeSteps(step.then, logs);
+        return executeSteps(step.then, logs, branchMap);
       }
       if (!matched) {
-        return handleIfMissing(step, logs);
+        return handleIfMissing(step, logs, branchMap);
       }
       return { control: "continue" };
     }
+    case "branch":
+      return executeBranch(step.branchId, logs, branchMap);
     case "log":
       logs.push(step.message || "");
       return { control: "continue" };
@@ -102,7 +128,7 @@ async function executeStep(step, logs) {
   }
 }
 
-async function handleIfMissing(step, logs) {
+async function handleIfMissing(step, logs, branchMap) {
   const elseConfig = Array.isArray(step.else) ? { action: "next" } : step.else || { action: "next" };
 
   if (elseConfig.action === "stop") {
@@ -114,11 +140,44 @@ async function handleIfMissing(step, logs) {
     const delay = Number(elseConfig.delay) || 1000;
     logs.push(`Condition failed, retry after ${delay}ms.`);
     await sleep(delay);
-    return executeStep(step, logs);
+    return executeStep(step, logs, branchMap);
+  }
+
+  if (elseConfig.action === "branch") {
+    logs.push(`Condition failed, jump to branch ${elseConfig.branchId || "(empty)"}.`);
+    return executeBranch(elseConfig.branchId, logs, branchMap);
   }
 
   logs.push("Condition failed, continue to next step.");
   return { control: "continue" };
+}
+
+function buildBranchMap(branches) {
+  const branchMap = new Map();
+  for (const branch of branches) {
+    if (branch?.id && Array.isArray(branch.steps)) {
+      branchMap.set(branch.id, branch.steps);
+    }
+  }
+  return branchMap;
+}
+
+async function executeBranch(branchId, logs, branchMap) {
+  if (!branchId) {
+    logs.push("Branch jump skipped: empty branch id.");
+    return { control: "continue" };
+  }
+
+  const steps = branchMap.get(branchId);
+  if (!steps) {
+    logs.push(`Branch jump skipped: branch ${branchId} not found.`);
+    return { control: "continue" };
+  }
+
+  logs.push(`Enter branch ${branchId}.`);
+  const result = await executeSteps(steps, logs, branchMap);
+  logs.push(`Leave branch ${branchId}.`);
+  return result;
 }
 
 function evaluateCondition(step) {

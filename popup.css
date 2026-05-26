@@ -73,7 +73,9 @@ h1 {
 .status-row,
 .step-head,
 .step-buttons,
-.field-inline {
+.field-inline,
+.toolbar-inline,
+.branch-head {
   display: flex;
   gap: 8px;
 }
@@ -91,6 +93,58 @@ h1 {
   flex-direction: column;
   gap: 12px;
   margin-top: 12px;
+}
+
+.branches {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.branch-card {
+  padding: 12px;
+  border-radius: 18px;
+  background: #fffaf3;
+  border: 1px solid rgba(88, 61, 36, 0.12);
+}
+
+.branch-head {
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
+.branch-main {
+  min-width: 0;
+  flex: 1;
+}
+
+.branch-index,
+.branch-summary {
+  margin: 0 0 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.branch-summary {
+  margin-bottom: 0;
+}
+
+.branch-name-input {
+  margin-bottom: 6px;
+  font-weight: 700;
+}
+
+.branch-body {
+  margin-top: 12px;
+}
+
+.branch-card.collapsed .branch-body {
+  display: none;
+}
+
+.branch-toolbar {
+  margin-bottom: 8px;
 }
 
 .step-card {

@@ -11,22 +11,38 @@
       <header class="hero">
         <p class="eyebrow">可视化编辑</p>
         <h1>网页自动化搭建器</h1>
-        <p class="subtitle">先给步骤命名，再选取网页元素，最后配置点击、输入、等待和条件判断。</p>
+        <p class="subtitle">先搭主流程，再建立分支，让条件判断按结果跳转到不同分支执行。</p>
       </header>
 
       <section class="panel">
+        <strong>运行设置</strong>
+        <div id="runSettings" class="fields"></div>
+      </section>
+
+      <section class="panel">
         <div class="toolbar">
-          <select id="addActionSelect">
-            <option value="click">点击元素</option>
-            <option value="type">输入文本</option>
-            <option value="wait">等待时间</option>
-            <option value="waitFor">等待元素出现</option>
-            <option value="ifExists">条件判断</option>
-            <option value="log">日志说明</option>
-          </select>
-          <button id="addStepButton" class="primary">添加步骤</button>
+          <strong>主流程</strong>
+          <div class="toolbar-inline">
+            <select id="addActionSelect">
+              <option value="click">点击元素</option>
+              <option value="type">输入文本</option>
+              <option value="wait">等待时间</option>
+              <option value="waitFor">等待元素出现</option>
+              <option value="ifExists">条件判断</option>
+              <option value="log">日志说明</option>
+            </select>
+            <button id="addStepButton" class="primary">添加步骤</button>
+          </div>
         </div>
         <div id="stepsContainer" class="steps"></div>
+      </section>
+
+      <section class="panel">
+        <div class="toolbar">
+          <strong>分支</strong>
+          <button id="addBranchButton" class="primary">新增分支</button>
+        </div>
+        <div id="branchesContainer" class="branches"></div>
       </section>
 
       <section class="panel">
@@ -60,6 +76,38 @@
         </div>
         <div class="fields"></div>
       </article>
+    </template>
+
+    <template id="branchTemplate">
+      <section class="branch-card">
+        <div class="branch-head">
+          <div class="branch-main">
+            <p class="branch-index"></p>
+            <input class="branch-name-input" data-branch-field="name" placeholder="请输入分支名称">
+            <p class="branch-summary"></p>
+          </div>
+          <div class="step-buttons">
+            <button class="ghost toggle-branch-collapse" type="button">折叠</button>
+            <button class="danger delete-branch" type="button">删除分支</button>
+          </div>
+        </div>
+        <div class="branch-body">
+          <div class="toolbar branch-toolbar">
+            <div class="toolbar-inline">
+              <select class="branch-action-select">
+                <option value="click">点击元素</option>
+                <option value="type">输入文本</option>
+                <option value="wait">等待时间</option>
+                <option value="waitFor">等待元素出现</option>
+                <option value="ifExists">条件判断</option>
+                <option value="log">日志说明</option>
+              </select>
+              <button class="primary add-branch-step" type="button">添加分支步骤</button>
+            </div>
+          </div>
+          <div class="branch-steps steps"></div>
+        </div>
+      </section>
     </template>
 
     <script src="popup.js"></script>

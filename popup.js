@@ -1,77 +1,97 @@
 const stepsContainer = document.getElementById("stepsContainer");
+const branchesContainer = document.getElementById("branchesContainer");
+const runSettings = document.getElementById("runSettings");
 const addActionSelect = document.getElementById("addActionSelect");
 const addStepButton = document.getElementById("addStepButton");
+const addBranchButton = document.getElementById("addBranchButton");
 const runButton = document.getElementById("runButton");
 const saveButton = document.getElementById("saveButton");
 const resetButton = document.getElementById("resetButton");
 const output = document.getElementById("output");
 const statusBadge = document.getElementById("statusBadge");
 const stepTemplate = document.getElementById("stepTemplate");
+const branchTemplate = document.getElementById("branchTemplate");
 
 const STORAGE_KEY = "visualAutomationBuilderState";
 const PICKER_KEY = "visualAutomationPendingPick";
 
 const sampleState = {
+  runConfig: { repeatMode: "once", repeatCount: 3 },
   steps: [
     {
       id: createId(),
-      name: "处理接受按钮",
+      name: "判断余额是否足够",
       collapsed: false,
       action: "ifExists",
-      conditionType: "exists",
-      selector: "button.accept, .accept-btn",
+      conditionType: "number",
+      selector: ".price",
       textOperator: "contains",
       expectedText: "",
       numberOperator: ">=",
-      expectedNumber: 0,
-      thenAction: "click",
+      expectedNumber: 100,
+      thenAction: "branch",
+      thenBranchId: "branch-success",
       thenText: "",
       thenMs: 1000,
       thenMessage: "",
-      elseAction: "next",
+      elseAction: "branch",
+      elseBranchId: "branch-fallback",
       elseRetryDelay: 1000
+    }
+  ],
+  branches: [
+    {
+      id: "branch-success",
+      name: "余额足够",
+      collapsed: false,
+      steps: [
+        {
+          id: createId(),
+          name: "点击购买",
+          collapsed: false,
+          action: "click",
+          selector: "button.buy"
+        }
+      ]
     },
     {
-      id: createId(),
-      name: "输入文本",
+      id: "branch-fallback",
+      name: "余额不足",
       collapsed: false,
-      action: "type",
-      selector: "input[type='text']",
-      text: "Hello from extension",
-      clear: true
-    },
-    {
-      id: createId(),
-      name: "等待提交按钮",
-      collapsed: false,
-      action: "waitFor",
-      selector: "button[type='submit']",
-      timeout: 5000
-    },
-    {
-      id: createId(),
-      name: "点击提交",
-      collapsed: false,
-      action: "click",
-      selector: "button[type='submit']"
+      steps: [
+        {
+          id: createId(),
+          name: "记录提示",
+          collapsed: false,
+          action: "log",
+          message: "余额不足，未执行购买。"
+        }
+      ]
     }
   ]
 };
 
-let state = { steps: [] };
+let state = {
+  runConfig: { repeatMode: "once", repeatCount: 1 },
+  steps: [],
+  branches: []
+};
 
 function createId() {
   return `${Date.now()}-${Math.random().toString(16).slice(2, 8)}`;
 }
 
-function createStep(action) {
-  const base = {
-    id: createId(),
+function createBranch() {
+  return {
+    id: `branch-${createId()}`,
     name: "",
     collapsed: false,
-    action
+    steps: []
   };
+}
 
+function createStep(action) {
+  const base = { id: createId(), name: "", collapsed: false, action };
   switch (action) {
     case "click":
       return { ...base, selector: "" };
@@ -91,10 +111,12 @@ function createStep(action) {
         numberOperator: ">=",
         expectedNumber: 0,
         thenAction: "click",
+        thenBranchId: "",
         thenText: "",
         thenMs: 1000,
         thenMessage: "",
         elseAction: "next",
+        elseBranchId: "",
         elseRetryDelay: 1000
       };
     case "log":
@@ -110,6 +132,22 @@ function normalizeStep(step) {
     ...step,
     name: step.name || "",
     collapsed: Boolean(step.collapsed)
+  };
+}
+
+function normalizeBranch(branch) {
+  return {
+    id: branch.id || `branch-${createId()}`,
+    name: branch.name || "",
+    collapsed: Boolean(branch.collapsed),
+    steps: Array.isArray(branch.steps) ? branch.steps.map(normalizeStep) : []
+  };
+}
+
+function normalizeRunConfig(runConfig) {
+  return {
+    repeatMode: runConfig?.repeatMode || "once",
+    repeatCount: Math.max(1, Number(runConfig?.repeatCount) || 1)
   };
 }
 
@@ -145,9 +183,16 @@ async function ensureContentScript(tabId) {
 async function loadState() {
   const result = await chrome.storage.local.get([STORAGE_KEY, PICKER_KEY]);
   const stored = result[STORAGE_KEY];
-  state = stored?.steps?.length
-    ? { steps: stored.steps.map(normalizeStep) }
-    : structuredClone(sampleState);
+
+  if (stored?.steps?.length || stored?.branches?.length) {
+    state = {
+      runConfig: normalizeRunConfig(stored.runConfig),
+      steps: Array.isArray(stored.steps) ? stored.steps.map(normalizeStep) : [],
+      branches: Array.isArray(stored.branches) ? stored.branches.map(normalizeBranch) : []
+    };
+  } else {
+    state = structuredClone(sampleState);
+  }
 
   if (result[PICKER_KEY]) {
     await handlePickerStorage(result[PICKER_KEY], true);
@@ -159,27 +204,78 @@ async function persistState() {
 }
 
 function render() {
-  if (!state.steps.length) {
-    stepsContainer.innerHTML = '<div class="empty-state">还没有步骤。先选择一个动作，再添加你的第一个步骤。</div>';
+  renderRunSettings();
+  renderStepList(stepsContainer, state.steps, "main");
+  renderBranches();
+}
+
+function renderRunSettings() {
+  const { repeatMode, repeatCount } = state.runConfig;
+  runSettings.innerHTML = `
+    <div class="field">
+      <label>重复执行</label>
+      <select data-run-field="repeatMode">
+        <option value="once" ${repeatMode === "once" ? "selected" : ""}>只执行一次</option>
+        <option value="count" ${repeatMode === "count" ? "selected" : ""}>固定次数重复</option>
+        <option value="infinite" ${repeatMode === "infinite" ? "selected" : ""}>无限重复</option>
+      </select>
+    </div>
+    ${
+      repeatMode === "count"
+        ? `<div class="field">
+            <label>重复次数</label>
+            <input type="number" min="1" data-run-field="repeatCount" value="${repeatCount}">
+          </div>`
+        : ""
+    }
+  `;
+}
+
+function renderStepList(container, steps, scope, branchId = "") {
+  if (!steps.length) {
+    container.innerHTML = '<div class="empty-state">还没有步骤。</div>';
     return;
   }
 
-  stepsContainer.innerHTML = "";
-
-  state.steps.forEach((step, index) => {
+  container.innerHTML = "";
+  steps.forEach((step, index) => {
     const node = stepTemplate.content.firstElementChild.cloneNode(true);
     node.dataset.stepId = step.id;
+    node.dataset.scope = scope;
+    if (branchId) {
+      node.dataset.branchId = branchId;
+    }
     node.classList.toggle("collapsed", step.collapsed);
-    node.querySelector(".step-index").textContent = `步骤 ${index + 1} · ${actionLabel(step.action)}`;
+    node.querySelector(".step-index").textContent = `${scope === "main" ? "主流程" : "分支"}步骤 ${index + 1} · ${actionLabel(step.action)}`;
     node.querySelector(".step-name-input").value = step.name || "";
     node.querySelector(".step-summary").textContent = buildStepSummary(step);
     node.querySelector(".toggle-collapse").textContent = step.collapsed ? "展开" : "折叠";
-    node.querySelector(".fields").append(...buildFields(step));
-    stepsContainer.appendChild(node);
+    node.querySelector(".fields").append(...buildStepFields(step));
+    container.appendChild(node);
   });
 }
 
-function buildFields(step) {
+function renderBranches() {
+  if (!state.branches.length) {
+    branchesContainer.innerHTML = '<div class="empty-state">还没有分支。你可以先新增分支，再让条件判断跳转到它。</div>';
+    return;
+  }
+
+  branchesContainer.innerHTML = "";
+  state.branches.forEach((branch, index) => {
+    const node = branchTemplate.content.firstElementChild.cloneNode(true);
+    node.dataset.branchId = branch.id;
+    node.classList.toggle("collapsed", branch.collapsed);
+    node.querySelector(".branch-index").textContent = `分支 ${index + 1}`;
+    node.querySelector(".branch-name-input").value = branch.name;
+    node.querySelector(".branch-summary").textContent = branch.name ? `${branch.name} · ${branch.steps.length} 个步骤` : `${branch.steps.length} 个步骤`;
+    node.querySelector(".toggle-branch-collapse").textContent = branch.collapsed ? "展开" : "折叠";
+    renderStepList(node.querySelector(".branch-steps"), branch.steps, "branch", branch.id);
+    branchesContainer.appendChild(node);
+  });
+}
+
+function buildStepFields(step) {
   const fields = [actionField(step)];
 
   switch (step.action) {
@@ -200,7 +296,7 @@ function buildFields(step) {
       break;
     case "ifExists":
       fields.push(...conditionFields(step));
-      fields.push(branchGroup(step, "then", "满足条件时"));
+      fields.push(branchActionGroup(step, "then", "满足条件时"));
       fields.push(elseGroup(step));
       break;
     case "log":
@@ -291,68 +387,46 @@ function conditionFields(step) {
       )
     );
     blocks.push(numberField(step, "expectedNumber", "对比数字", 0));
-    blocks.push(
-      fieldBlock(
-        "说明",
-        '<p class="step-tip">会从目标元素文本中提取数字，例如“¥123.50”会提取为 123.50。</p>'
-      )
-    );
   }
 
   return blocks;
 }
 
-function branchGroup(step, prefix, title) {
+function branchActionGroup(step, prefix, title) {
   const actionKey = `${prefix}Action`;
+  const branchKey = `${prefix}BranchId`;
   const textKey = `${prefix}Text`;
   const msKey = `${prefix}Ms`;
   const messageKey = `${prefix}Message`;
   const action = step[actionKey];
-
   let extraField = "";
 
-  if (action === "type") {
+  if (action === "branch") {
+    extraField = branchSelectField(branchKey, step[branchKey], "跳转分支");
+  } else if (action === "type") {
     extraField = `
       <div class="field">
         <label>输入内容</label>
         <input data-field="${textKey}" value="${escapeAttr(step[textKey] || "")}" placeholder="请输入内容">
       </div>
-      <p class="step-tip">会对上面的条件目标元素执行输入。</p>
     `;
-  }
-
-  if (action === "wait") {
-    extraField = `
-      <div class="field">
-        <label>等待时间（毫秒）</label>
-        <input type="number" min="0" data-field="${msKey}" value="${Number(step[msKey] ?? 1000)}">
-      </div>
-    `;
-  }
-
-  if (action === "log") {
-    extraField = `
-      <div class="field">
-        <label>日志内容</label>
-        <textarea data-field="${messageKey}" placeholder="请输入说明">${escapeHtml(step[messageKey] || "")}</textarea>
-      </div>
-    `;
-  }
-
-  if (action === "click") {
-    extraField = '<p class="step-tip">会直接点击上面的条件目标元素。</p>';
+  } else if (action === "wait") {
+    extraField = numberField(step, msKey, "等待时间（毫秒）", 0).outerHTML;
+  } else if (action === "log") {
+    extraField = textAreaField(step, messageKey, "日志内容").outerHTML;
   }
 
   return fieldBlock(
     title,
     `
       <div class="field">
-        <label>分支动作</label>
+        <label>处理方式</label>
         <select data-field="${actionKey}">
           <option value="click" ${action === "click" ? "selected" : ""}>点击条件目标</option>
           <option value="type" ${action === "type" ? "selected" : ""}>向条件目标输入文本</option>
           <option value="wait" ${action === "wait" ? "selected" : ""}>等待时间</option>
           <option value="log" ${action === "log" ? "selected" : ""}>写入日志</option>
+          <option value="branch" ${action === "branch" ? "selected" : ""}>跳转到分支</option>
         </select>
       </div>
       ${extraField}
@@ -370,16 +444,9 @@ function elseGroup(step) {
         <label>重试延迟（毫秒）</label>
         <input type="number" min="0" data-field="elseRetryDelay" value="${Number(step.elseRetryDelay ?? 1000)}">
       </div>
-      <p class="step-tip">未满足条件时，会等待这段时间后重新检查当前条件。</p>
     `;
-  }
-
-  if (action === "next") {
-    extraField = '<p class="step-tip">未满足条件时，直接继续执行下一步。</p>';
-  }
-
-  if (action === "stop") {
-    extraField = '<p class="step-tip">未满足条件时，立即停止整个流程。</p>';
+  } else if (action === "branch") {
+    extraField = branchSelectField("elseBranchId", step.elseBranchId, "跳转分支");
   }
 
   return fieldBlock(
@@ -391,6 +458,7 @@ function elseGroup(step) {
           <option value="next" ${action === "next" ? "selected" : ""}>直接进行下一步</option>
           <option value="stop" ${action === "stop" ? "selected" : ""}>停止</option>
           <option value="retry" ${action === "retry" ? "selected" : ""}>重新执行</option>
+          <option value="branch" ${action === "branch" ? "selected" : ""}>跳转到分支</option>
         </select>
       </div>
       ${extraField}
@@ -398,37 +466,35 @@ function elseGroup(step) {
   );
 }
 
+function branchSelectField(field, value, label) {
+  const options = state.branches.length
+    ? state.branches.map((branch) => `<option value="${escapeAttr(branch.id)}" ${branch.id === value ? "selected" : ""}>${escapeHtml(branch.name || branch.id)}</option>`).join("")
+    : '<option value="">暂无分支</option>';
+
+  return `
+    <div class="field">
+      <label>${label}</label>
+      <select data-field="${field}">
+        ${options}
+      </select>
+    </div>
+  `;
+}
+
 function numberField(step, field, label, min) {
-  return fieldBlock(
-    label,
-    `<input type="number" min="${min}" data-field="${field}" value="${Number(step[field] ?? 0)}">`
-  );
+  return fieldBlock(label, `<input type="number" min="${min}" data-field="${field}" value="${Number(step[field] ?? 0)}">`);
 }
 
 function textField(step, field, label) {
-  return fieldBlock(
-    label,
-    `<input data-field="${field}" value="${escapeAttr(step[field] || "")}" placeholder="请输入内容">`
-  );
+  return fieldBlock(label, `<input data-field="${field}" value="${escapeAttr(step[field] || "")}" placeholder="请输入内容">`);
 }
 
 function textAreaField(step, field, label) {
-  return fieldBlock(
-    label,
-    `<textarea data-field="${field}" placeholder="请输入内容">${escapeHtml(step[field] || "")}</textarea>`
-  );
+  return fieldBlock(label, `<textarea data-field="${field}" placeholder="请输入内容">${escapeHtml(step[field] || "")}</textarea>`);
 }
 
 function checkboxField(step, field, label) {
-  return fieldBlock(
-    "选项",
-    `
-      <label class="checkbox">
-        <input type="checkbox" data-field="${field}" ${step[field] ? "checked" : ""}>
-        <span>${label}</span>
-      </label>
-    `
-  );
+  return fieldBlock("选项", `<label class="checkbox"><input type="checkbox" data-field="${field}" ${step[field] ? "checked" : ""}><span>${label}</span></label>`);
 }
 
 function fieldBlock(label, innerHtml) {
@@ -439,10 +505,7 @@ function fieldBlock(label, innerHtml) {
 }
 
 function escapeHtml(value) {
-  return String(value)
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;");
+  return String(value).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 }
 
 function escapeAttr(value) {
@@ -460,29 +523,11 @@ function actionLabel(action) {
   }[action] || action;
 }
 
-function textOperatorLabel(operator) {
-  return {
-    contains: "包含",
-    equals: "等于",
-    notEquals: "不等于",
-    startsWith: "开头是",
-    endsWith: "结尾是"
-  }[operator] || "包含";
-}
-
-function numberOperatorLabel(operator) {
-  return {
-    ">": "大于",
-    ">=": "大于等于",
-    "==": "等于",
-    "<=": "小于等于",
-    "<": "小于"
-  }[operator] || "大于等于";
-}
-
 function buildStepSummary(step) {
   const title = step.name || "未命名步骤";
-
+  if (step.action === "ifExists") {
+    return `${title} · 条件判断 ${step.selector || "未选择元素"}`;
+  }
   if (step.action === "click") {
     return `${title} · 点击 ${step.selector || "未选择元素"}`;
   }
@@ -495,29 +540,20 @@ function buildStepSummary(step) {
   if (step.action === "waitFor") {
     return `${title} · 等待 ${step.selector || "未选择元素"} 出现`;
   }
-  if (step.action === "ifExists") {
-    const elseLabel = {
-      next: "下一步",
-      stop: "停止",
-      retry: `延迟 ${Number(step.elseRetryDelay) || 1000}ms 后重试`
-    }[step.elseAction] || "下一步";
-
-    if (step.conditionType === "text") {
-      return `${title} · 判断 ${step.selector || "未选择元素"} 的文本${textOperatorLabel(step.textOperator)}“${step.expectedText || ""}”，未满足则${elseLabel}`;
-    }
-    if (step.conditionType === "number") {
-      return `${title} · 判断 ${step.selector || "未选择元素"} 的数字${numberOperatorLabel(step.numberOperator)} ${Number(step.expectedNumber) || 0}，未满足则${elseLabel}`;
-    }
-    return `${title} · 判断 ${step.selector || "未选择元素"} 是否存在，未满足则${elseLabel}`;
-  }
-  if (step.action === "log") {
-    return `${title} · ${step.message || "写入日志"}`;
-  }
-  return title;
+  return `${title} · ${step.message || "写入日志"}`;
 }
 
-function updateStep(stepId, field, value) {
-  const step = state.steps.find((item) => item.id === stepId);
+function findStepCollection(scope, branchId) {
+  if (scope === "branch") {
+    const branch = state.branches.find((item) => item.id === branchId);
+    return branch?.steps || null;
+  }
+  return state.steps;
+}
+
+function updateStep(scope, branchId, stepId, field, value) {
+  const steps = findStepCollection(scope, branchId);
+  const step = steps?.find((item) => item.id === stepId);
   if (!step) {
     return;
   }
@@ -532,77 +568,135 @@ function updateStep(stepId, field, value) {
     step[field] = value;
   }
 
-  persistState();
+  void persistState();
   render();
 }
 
-function moveStep(stepId, direction) {
-  const index = state.steps.findIndex((item) => item.id === stepId);
-  const targetIndex = index + direction;
-  if (index < 0 || targetIndex < 0 || targetIndex >= state.steps.length) {
+function updateRunConfig(field, value) {
+  state.runConfig[field] = field === "repeatCount" ? Math.max(1, Number(value) || 1) : value;
+  void persistState();
+  render();
+}
+
+function addStepToScope(scope, action, branchId = "") {
+  const steps = findStepCollection(scope, branchId);
+  if (!steps) {
     return;
   }
-
-  const [item] = state.steps.splice(index, 1);
-  state.steps.splice(targetIndex, 0, item);
-  persistState();
+  steps.push(createStep(action));
+  void persistState();
   render();
 }
 
-function deleteStep(stepId) {
-  state.steps = state.steps.filter((item) => item.id !== stepId);
-  persistState();
+function moveStep(scope, branchId, stepId, direction) {
+  const steps = findStepCollection(scope, branchId);
+  const index = steps?.findIndex((item) => item.id === stepId) ?? -1;
+  const targetIndex = index + direction;
+  if (!steps || index < 0 || targetIndex < 0 || targetIndex >= steps.length) {
+    return;
+  }
+  const [item] = steps.splice(index, 1);
+  steps.splice(targetIndex, 0, item);
+  void persistState();
   render();
 }
 
-function toggleStepCollapsed(stepId) {
-  const step = state.steps.find((item) => item.id === stepId);
+function deleteStep(scope, branchId, stepId) {
+  const steps = findStepCollection(scope, branchId);
+  if (!steps) {
+    return;
+  }
+  const index = steps.findIndex((item) => item.id === stepId);
+  if (index >= 0) {
+    steps.splice(index, 1);
+    void persistState();
+    render();
+  }
+}
+
+function toggleStepCollapsed(scope, branchId, stepId) {
+  const steps = findStepCollection(scope, branchId);
+  const step = steps?.find((item) => item.id === stepId);
   if (!step) {
     return;
   }
-
   step.collapsed = !step.collapsed;
-  persistState();
+  void persistState();
   render();
 }
 
-async function startPicker(stepId, field) {
+function addBranch() {
+  state.branches.push(createBranch());
+  void persistState();
+  render();
+}
+
+function updateBranch(branchId, field, value) {
+  const branch = state.branches.find((item) => item.id === branchId);
+  if (!branch) {
+    return;
+  }
+  branch[field] = value;
+  void persistState();
+  render();
+}
+
+function toggleBranchCollapsed(branchId) {
+  const branch = state.branches.find((item) => item.id === branchId);
+  if (!branch) {
+    return;
+  }
+  branch.collapsed = !branch.collapsed;
+  void persistState();
+  render();
+}
+
+function deleteBranch(branchId) {
+  state.branches = state.branches.filter((item) => item.id !== branchId);
+  state.steps.forEach((step) => clearDeletedBranchReferences(step, branchId));
+  state.branches.forEach((branch) => branch.steps.forEach((step) => clearDeletedBranchReferences(step, branchId)));
+  void persistState();
+  render();
+}
+
+function clearDeletedBranchReferences(step, branchId) {
+  if (step.thenBranchId === branchId) {
+    step.thenBranchId = "";
+    step.thenAction = "log";
+  }
+  if (step.elseBranchId === branchId) {
+    step.elseBranchId = "";
+    step.elseAction = "next";
+  }
+}
+
+async function startPicker(scope, branchId, stepId, field) {
   const tab = await getActiveTab();
   if (!canInspectTab(tab)) {
     throw new Error("请先打开一个普通的 http、https 或本地 file 网页，再进行元素选取。");
   }
-
   await ensureContentScript(tab.id);
   await chrome.storage.local.set({
     [PICKER_KEY]: {
       status: "pending",
+      scope,
+      branchId,
       stepId,
       field,
-      tabId: tab.id,
-      startedAt: new Date().toISOString()
+      tabId: tab.id
     }
   });
-
-  await chrome.tabs.sendMessage(tab.id, {
-    type: "START_ELEMENT_PICKER",
-    payload: { stepId, field }
-  });
+  await chrome.tabs.sendMessage(tab.id, { type: "START_ELEMENT_PICKER", payload: { stepId, field } });
 }
 
 async function handlePickerStorage(selection, initialLoad = false) {
   if (!selection?.status) {
     return;
   }
-
   if (selection.status === "picked" && selection.selector) {
-    const step = state.steps.find((item) => item.id === selection.stepId);
-    if (step && selection.field) {
-      step[selection.field] = selection.selector;
-      await persistState();
-      render();
-      setStatus("已选取", "success");
-      setOutput(`已选中的选择器：${selection.selector}`);
-    }
+    updateStep(selection.scope || "main", selection.branchId || "", selection.stepId, selection.field, selection.selector);
+    setStatus("已选取", "success");
+    setOutput(`已选中的选择器：${selection.selector}`);
   } else if (selection.status === "cancelled") {
     setStatus("空闲", "idle");
     setOutput("已取消元素选取。");
@@ -610,7 +704,6 @@ async function handlePickerStorage(selection, initialLoad = false) {
     setStatus("选取中", "running");
     setOutput("元素选取模式已开启。请切回网页并点击目标元素。");
   }
-
   if (selection.status !== "pending") {
     await chrome.storage.local.remove(PICKER_KEY);
   }
@@ -618,48 +711,61 @@ async function handlePickerStorage(selection, initialLoad = false) {
 
 function serializeState() {
   return {
-    steps: state.steps.map((step) => {
-      if (step.action === "ifExists") {
-        return {
-          action: "ifExists",
-          conditionType: step.conditionType || "exists",
-          selector: step.selector,
-          textOperator: step.textOperator,
-          expectedText: step.expectedText,
-          numberOperator: step.numberOperator,
-          expectedNumber: Number(step.expectedNumber) || 0,
-          then: [serializeBranch(step, "then")],
-          else: serializeElse(step)
-        };
-      }
-
-      const base = { action: step.action };
-      if ("selector" in step) {
-        base.selector = step.selector;
-      }
-      if ("text" in step) {
-        base.text = step.text;
-      }
-      if ("clear" in step) {
-        base.clear = step.clear;
-      }
-      if ("ms" in step) {
-        base.ms = Number(step.ms) || 0;
-      }
-      if ("timeout" in step) {
-        base.timeout = Number(step.timeout) || 0;
-      }
-      if ("message" in step) {
-        base.message = step.message;
-      }
-      return base;
-    })
+    runConfig: {
+      repeatMode: state.runConfig.repeatMode,
+      repeatCount: Math.max(1, Number(state.runConfig.repeatCount) || 1)
+    },
+    steps: state.steps.map(serializeStep),
+    branches: state.branches.map((branch) => ({
+      id: branch.id,
+      name: branch.name,
+      steps: branch.steps.map(serializeStep)
+    }))
   };
 }
 
-function serializeBranch(step, prefix) {
-  const action = step[`${prefix}Action`];
+function serializeStep(step) {
+  if (step.action === "ifExists") {
+    return {
+      action: "ifExists",
+      conditionType: step.conditionType || "exists",
+      selector: step.selector,
+      textOperator: step.textOperator,
+      expectedText: step.expectedText,
+      numberOperator: step.numberOperator,
+      expectedNumber: Number(step.expectedNumber) || 0,
+      then: [serializeBranchAction(step, "then")],
+      else: serializeElse(step)
+    };
+  }
 
+  const base = { action: step.action };
+  if ("selector" in step) {
+    base.selector = step.selector;
+  }
+  if ("text" in step) {
+    base.text = step.text;
+  }
+  if ("clear" in step) {
+    base.clear = step.clear;
+  }
+  if ("ms" in step) {
+    base.ms = Number(step.ms) || 0;
+  }
+  if ("timeout" in step) {
+    base.timeout = Number(step.timeout) || 0;
+  }
+  if ("message" in step) {
+    base.message = step.message;
+  }
+  return base;
+}
+
+function serializeBranchAction(step, prefix) {
+  const action = step[`${prefix}Action`];
+  if (action === "branch") {
+    return { action: "branch", branchId: step[`${prefix}BranchId`] || "" };
+  }
   if (action === "click") {
     return { action: "click", selector: step.selector };
   }
@@ -678,6 +784,9 @@ function serializeElse(step) {
   }
   if (step.elseAction === "stop") {
     return { action: "stop" };
+  }
+  if (step.elseAction === "branch") {
+    return { action: "branch", branchId: step.elseBranchId || "" };
   }
   return { action: "next" };
 }
@@ -709,9 +818,12 @@ async function runScript() {
 }
 
 addStepButton.addEventListener("click", async () => {
-  state.steps.push(createStep(addActionSelect.value));
-  await persistState();
-  render();
+  addStepToScope("main", addActionSelect.value);
+  setStatus("空闲", "idle");
+});
+
+addBranchButton.addEventListener("click", () => {
+  addBranch();
   setStatus("空闲", "idle");
 });
 
@@ -739,48 +851,95 @@ runButton.addEventListener("click", async () => {
   }
 });
 
-stepsContainer.addEventListener("input", (event) => {
+runSettings.addEventListener("input", (event) => {
   const target = event.target;
-  const stepId = target.closest(".step-card")?.dataset.stepId;
-  if (!stepId || !target.dataset.field) {
-    return;
+  if (target.dataset.runField) {
+    updateRunConfig(target.dataset.runField, target.value);
   }
-
-  const value = target.type === "checkbox" ? target.checked : target.value;
-  updateStep(stepId, target.dataset.field, value);
 });
 
-stepsContainer.addEventListener("click", async (event) => {
-  const button = event.target.closest("button");
-  const card = event.target.closest(".step-card");
-  const stepId = card?.dataset.stepId;
+runSettings.addEventListener("change", (event) => {
+  const target = event.target;
+  if (target.dataset.runField) {
+    updateRunConfig(target.dataset.runField, target.value);
+  }
+});
 
-  if (!button || !stepId) {
+document.body.addEventListener("input", (event) => {
+  const target = event.target;
+  const stepCard = target.closest(".step-card");
+  const branchCard = target.closest(".branch-card");
+
+  if (target.dataset.branchField && branchCard) {
+    updateBranch(branchCard.dataset.branchId, target.dataset.branchField, target.value);
     return;
   }
 
+  if (target.dataset.field && stepCard) {
+    const value = target.type === "checkbox" ? target.checked : target.value;
+    updateStep(stepCard.dataset.scope || "main", stepCard.dataset.branchId || "", stepCard.dataset.stepId, target.dataset.field, value);
+  }
+});
+
+document.body.addEventListener("change", (event) => {
+  const target = event.target;
+  const stepCard = target.closest(".step-card");
+  const branchCard = target.closest(".branch-card");
+
+  if (target.dataset.branchField && branchCard) {
+    updateBranch(branchCard.dataset.branchId, target.dataset.branchField, target.value);
+    return;
+  }
+
+  if (target.dataset.field && stepCard) {
+    updateStep(stepCard.dataset.scope || "main", stepCard.dataset.branchId || "", stepCard.dataset.stepId, target.dataset.field, target.value);
+  }
+});
+
+document.body.addEventListener("click", async (event) => {
+  const button = event.target.closest("button");
+  if (!button) {
+    return;
+  }
+
+  const stepCard = button.closest(".step-card");
+  const branchCard = button.closest(".branch-card");
+
   try {
-    if (button.classList.contains("toggle-collapse")) {
-      toggleStepCollapsed(stepId);
+    if (button.classList.contains("toggle-collapse") && stepCard) {
+      toggleStepCollapsed(stepCard.dataset.scope || "main", stepCard.dataset.branchId || "", stepCard.dataset.stepId);
       return;
     }
-    if (button.classList.contains("move-up")) {
-      moveStep(stepId, -1);
+    if (button.classList.contains("move-up") && stepCard) {
+      moveStep(stepCard.dataset.scope || "main", stepCard.dataset.branchId || "", stepCard.dataset.stepId, -1);
       return;
     }
-    if (button.classList.contains("move-down")) {
-      moveStep(stepId, 1);
+    if (button.classList.contains("move-down") && stepCard) {
+      moveStep(stepCard.dataset.scope || "main", stepCard.dataset.branchId || "", stepCard.dataset.stepId, 1);
       return;
     }
-    if (button.classList.contains("delete-step")) {
-      deleteStep(stepId);
+    if (button.classList.contains("delete-step") && stepCard) {
+      deleteStep(stepCard.dataset.scope || "main", stepCard.dataset.branchId || "", stepCard.dataset.stepId);
       return;
     }
-    if (button.dataset.pickField) {
+    if (button.classList.contains("picker-button") && stepCard) {
       await persistState();
-      await startPicker(stepId, button.dataset.pickField);
+      await startPicker(stepCard.dataset.scope || "main", stepCard.dataset.branchId || "", stepCard.dataset.stepId, button.dataset.pickField);
       setStatus("选取中", "running");
       setOutput("元素选取模式已开启。请切回网页并点击目标元素。");
+      return;
+    }
+    if (button.classList.contains("toggle-branch-collapse") && branchCard) {
+      toggleBranchCollapsed(branchCard.dataset.branchId);
+      return;
+    }
+    if (button.classList.contains("delete-branch") && branchCard) {
+      deleteBranch(branchCard.dataset.branchId);
+      return;
+    }
+    if (button.classList.contains("add-branch-step") && branchCard) {
+      const action = branchCard.querySelector(".branch-action-select").value;
+      addStepToScope("branch", action, branchCard.dataset.branchId);
     }
   } catch (error) {
     setStatus("错误", "error");
@@ -788,25 +947,14 @@ stepsContainer.addEventListener("click", async (event) => {
   }
 });
 
-stepsContainer.addEventListener("change", (event) => {
-  const target = event.target;
-  const stepId = target.closest(".step-card")?.dataset.stepId;
-  if (!stepId || !target.dataset.field) {
-    return;
-  }
-
-  updateStep(stepId, target.dataset.field, target.value);
-});
-
 chrome.storage.onChanged.addListener(async (changes, areaName) => {
-  if (areaName !== "local" || !changes[PICKER_KEY]) {
-    return;
+  if (areaName === "local" && changes[PICKER_KEY]) {
+    await handlePickerStorage(changes[PICKER_KEY].newValue);
   }
-  await handlePickerStorage(changes[PICKER_KEY].newValue);
 });
 
 loadState().then(() => {
   render();
   setStatus("空闲", "idle");
-  setOutput("准备就绪。先添加步骤，再用“网页选取”直接获取页面元素。");
+  setOutput("准备就绪。先建立分支，再让条件判断跳转到对应分支。");
 });
