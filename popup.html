@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Web Automation Builder</title>
+    <link rel="stylesheet" href="popup.css">
+  </head>
+  <body>
+    <main class="app">
+      <header class="hero">
+        <p class="eyebrow">Visual Builder</p>
+        <h1>网页自动化搭建器</h1>
+        <p class="subtitle">选中网页元素，再配置点击、输入、等待和条件判断。</p>
+      </header>
+
+      <section class="panel">
+        <div class="toolbar">
+          <select id="addActionSelect">
+            <option value="click">点击元素</option>
+            <option value="type">输入文本</option>
+            <option value="wait">等待时间</option>
+            <option value="waitFor">等待元素出现</option>
+            <option value="ifExists">条件判断</option>
+            <option value="log">日志说明</option>
+          </select>
+          <button id="addStepButton" class="primary">添加步骤</button>
+        </div>
+        <div id="stepsContainer" class="steps"></div>
+      </section>
+
+      <section class="panel">
+        <div class="actions">
+          <button id="runButton" class="primary">运行流程</button>
+          <button id="saveButton">保存流程</button>
+          <button id="resetButton">恢复示例</button>
+        </div>
+        <div class="status-row">
+          <strong>运行结果</strong>
+          <span id="statusBadge" class="badge idle">Idle</span>
+        </div>
+        <pre id="output"></pre>
+      </section>
+    </main>
+
+    <template id="stepTemplate">
+      <article class="step-card">
+        <div class="step-head">
+          <div>
+            <p class="step-index"></p>
+            <select class="action-select">
+              <option value="click">点击元素</option>
+              <option value="type">输入文本</option>
+              <option value="wait">等待时间</option>
+              <option value="waitFor">等待元素出现</option>
+              <option value="ifExists">条件判断</option>
+              <option value="log">日志说明</option>
+            </select>
+          </div>
+          <div class="step-buttons">
+            <button class="ghost move-up" type="button">上移</button>
+            <button class="ghost move-down" type="button">下移</button>
+            <button class="danger delete-step" type="button">删除</button>
+          </div>
+        </div>
+
+        <div class="fields"></div>
+      </article>
+    </template>
+
+    <script src="popup.js"></script>
+  </body>
+</html>

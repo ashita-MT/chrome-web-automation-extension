@@ -1,0 +1,262 @@
+:root {
+  color-scheme: light;
+  --bg: #f5efe7;
+  --panel: rgba(255, 251, 245, 0.94);
+  --panel-border: rgba(88, 61, 36, 0.14);
+  --ink: #2f241b;
+  --muted: #75614e;
+  --accent: #0e8f73;
+  --accent-strong: #0a6f59;
+  --accent-soft: rgba(14, 143, 115, 0.14);
+  --danger: #b5483c;
+  --danger-soft: rgba(181, 72, 60, 0.12);
+  --idle: #8b7a68;
+  --success: #236e57;
+  --shadow: 0 20px 40px rgba(76, 49, 26, 0.12);
+  font-family: "Segoe UI", "PingFang SC", sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  width: 460px;
+  min-height: 640px;
+  color: var(--ink);
+  background:
+    radial-gradient(circle at top left, rgba(198, 242, 226, 0.92), transparent 32%),
+    linear-gradient(160deg, #f9f4ee 0%, #efe3d5 100%);
+}
+
+.app {
+  padding: 16px;
+}
+
+.hero {
+  margin-bottom: 12px;
+}
+
+.eyebrow {
+  margin: 0 0 6px;
+  color: var(--accent-strong);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+h1 {
+  margin: 0;
+  font-size: 24px;
+  line-height: 1.1;
+}
+
+.subtitle {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.panel {
+  margin-top: 14px;
+  padding: 14px;
+  border: 1px solid var(--panel-border);
+  border-radius: 20px;
+  background: var(--panel);
+  box-shadow: var(--shadow);
+}
+
+.toolbar,
+.actions,
+.status-row,
+.step-head,
+.step-buttons {
+  display: flex;
+  gap: 8px;
+}
+
+.toolbar,
+.actions,
+.status-row,
+.step-head {
+  align-items: center;
+  justify-content: space-between;
+}
+
+.steps {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.step-card {
+  padding: 12px;
+  border-radius: 16px;
+  background: #fffdf9;
+  border: 1px solid rgba(88, 61, 36, 0.1);
+}
+
+.step-index {
+  margin: 0 0 6px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.fields {
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.field {
+  display: grid;
+  gap: 6px;
+}
+
+.field.two-cols {
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.field-inline {
+  display: flex;
+  gap: 8px;
+}
+
+label {
+  font-size: 12px;
+  font-weight: 700;
+}
+
+input,
+textarea,
+select,
+button {
+  width: 100%;
+  border-radius: 12px;
+  border: 1px solid rgba(88, 61, 36, 0.14);
+  padding: 10px 12px;
+  font: inherit;
+  color: var(--ink);
+  background: #fffdfa;
+}
+
+textarea {
+  min-height: 78px;
+  resize: vertical;
+}
+
+button {
+  cursor: pointer;
+  font-weight: 700;
+  transition: transform 120ms ease, background 120ms ease, border-color 120ms ease;
+}
+
+button:hover {
+  transform: translateY(-1px);
+}
+
+button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: white;
+}
+
+button.primary:hover {
+  background: var(--accent-strong);
+}
+
+button.ghost {
+  background: #f5ece2;
+}
+
+button.danger {
+  background: var(--danger-soft);
+  border-color: rgba(181, 72, 60, 0.18);
+  color: var(--danger);
+}
+
+.picker-button {
+  background: var(--accent-soft);
+  border-color: rgba(14, 143, 115, 0.18);
+  color: var(--accent-strong);
+}
+
+.empty-state {
+  padding: 22px 16px;
+  border: 1px dashed rgba(88, 61, 36, 0.18);
+  border-radius: 16px;
+  color: var(--muted);
+  text-align: center;
+  line-height: 1.5;
+}
+
+.step-tip {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.checkbox {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.checkbox input {
+  width: auto;
+  margin: 0;
+}
+
+pre {
+  width: 100%;
+  min-height: 140px;
+  margin: 10px 0 0;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  border-radius: 14px;
+  border: 1px solid rgba(88, 61, 36, 0.12);
+  background: #fffdf9;
+  padding: 12px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 72px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.badge.idle {
+  background: rgba(139, 122, 104, 0.14);
+  color: var(--idle);
+}
+
+.badge.running {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+
+.badge.success {
+  background: rgba(35, 110, 87, 0.14);
+  color: var(--success);
+}
+
+.badge.error {
+  background: var(--danger-soft);
+  color: var(--danger);
+}

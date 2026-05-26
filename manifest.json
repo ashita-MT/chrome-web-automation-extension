@@ -1,0 +1,30 @@
+{
+  "manifest_version": 3,
+  "name": "Web Automation Builder",
+  "version": "0.1.0",
+  "description": "Run simple automation scripts on web pages with click, wait, typing, and conditional logic.",
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "storage",
+    "tabs"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "action": {
+    "default_title": "Web Automation Builder",
+    "default_popup": "popup.html"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}
